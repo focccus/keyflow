@@ -1,0 +1,6 @@
+{
+  "name": "Keyflow",
+  "description": "Minimalist Colemak touch-typing trainer with adaptive key progression, animated hand guidance, customizable speed targets, and per-key analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
