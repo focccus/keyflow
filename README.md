@@ -14,7 +14,7 @@ An offline-ready Colemak touch-typing Progressive Web App (PWA) combining adapti
 
 ## Build and Run
 
-Requires Node.js 20+ and npm 10+.
+Requires Node.js 22+ and npm 10+.
 
 ```bash
 npm ci
@@ -27,7 +27,7 @@ npm run preview  # Preview production build
 
 ## GitHub Actions CI/CD
 
-- **`.github/workflows/ci.yml`**: Installs dependencies, runs `npm run lint`, `npm test`, and `npm run build` on Node 20 and 22 for pushes and pull requests to `main` or `master`, and uploads `dist/`.
+- **`.github/workflows/ci.yml`**: Installs dependencies, runs `npm run lint`, `npm test`, and `npm run build` on Node 22 and 24 for pushes and pull requests to `main` or `master`, and uploads `dist/`.
 - **`.github/workflows/deploy-pages.yml`**: Runs lint, tests, and build on `main` (or manual dispatch) and publishes `dist/` to GitHub Pages. Enable **Settings > Pages > Source: GitHub Actions** in your repository.
 
 ## Project Structure
