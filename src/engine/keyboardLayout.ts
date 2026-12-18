@@ -1,250 +1,88 @@
-import type { LayoutVariant } from './keyzen';
+import {
+  getLayoutDefinition,
+  type FingerId,
+  type KeyDefinition,
+  type LayoutVariant,
+} from './layouts';
 
-export type FingerId =
-  | 'LP' // Left Pinky
-  | 'LR' // Left Ring
-  | 'LM' // Left Middle
-  | 'LI' // Left Index
-  | 'LT' // Left Thumb
-  | 'RT' // Right Thumb
-  | 'RI' // Right Index
-  | 'RM' // Right Middle
-  | 'RR' // Right Ring
-  | 'RP'; // Right Pinky
-
-export interface KeyDefinition {
-  id: string;
-  primary: string;
-  shift?: string;
-  widthU: number;
-  finger: FingerId;
-  isHome?: boolean;
-  isModifier?: boolean;
-  /** Center X in keyboard U-units (total width = 15U) */
-  cx: number;
-  /** Center Y in keyboard row units (0.5 .. 4.5) */
-  cy: number;
-}
+export type { FingerId, KeyDefinition, LayoutVariant };
 
 export interface TargetKeyResolution {
   primaryKey: KeyDefinition | null;
   shiftKey: KeyDefinition | null;
+  altGrKey: KeyDefinition | null;
   activeFinger: FingerId | null;
   shiftFinger: FingerId | null;
+  altGrFinger: FingerId | null;
 }
-
-interface RawKeySpec {
-  id: string;
-  primary: string;
-  shift?: string;
-  widthU?: number;
-  finger: FingerId;
-  isHome?: boolean;
-  isModifier?: boolean;
-}
-
-const NUMBER_ROW: RawKeySpec[] = [
-  { id: 'backquote', primary: '`', shift: '~', finger: 'LP' },
-  { id: 'digit1', primary: '1', shift: '!', finger: 'LP' },
-  { id: 'digit2', primary: '2', shift: '@', finger: 'LR' },
-  { id: 'digit3', primary: '3', shift: '#', finger: 'LM' },
-  { id: 'digit4', primary: '4', shift: '$', finger: 'LI' },
-  { id: 'digit5', primary: '5', shift: '%', finger: 'LI' },
-  { id: 'digit6', primary: '6', shift: '^', finger: 'RI' },
-  { id: 'digit7', primary: '7', shift: '&', finger: 'RI' },
-  { id: 'digit8', primary: '8', shift: '*', finger: 'RM' },
-  { id: 'digit9', primary: '9', shift: '(', finger: 'RR' },
-  { id: 'digit0', primary: '0', shift: ')', finger: 'RP' },
-  { id: 'minus', primary: '-', shift: '_', finger: 'RP' },
-  { id: 'equal', primary: '=', shift: '+', finger: 'RP' },
-  { id: 'backspace', primary: 'Backspace', widthU: 2, finger: 'RP', isModifier: true },
-];
-
-const TOP_ROW_COLEMAK: RawKeySpec[] = [
-  { id: 'tab', primary: 'Tab', widthU: 1.5, finger: 'LP', isModifier: true },
-  { id: 'q', primary: 'Q', finger: 'LP' },
-  { id: 'w', primary: 'W', finger: 'LR' },
-  { id: 'f', primary: 'F', finger: 'LM' },
-  { id: 'p', primary: 'P', finger: 'LI' },
-  { id: 'g', primary: 'G', finger: 'LI' },
-  { id: 'j', primary: 'J', finger: 'RI' },
-  { id: 'l', primary: 'L', finger: 'RI' },
-  { id: 'u', primary: 'U', finger: 'RM' },
-  { id: 'y', primary: 'Y', finger: 'RR' },
-  { id: 'semicolon', primary: ';', shift: ':', finger: 'RP' },
-  { id: 'bracketleft', primary: '[', shift: '{', finger: 'RP' },
-  { id: 'bracketright', primary: ']', shift: '}', finger: 'RP' },
-  { id: 'backslash', primary: '\\', shift: '|', widthU: 1.5, finger: 'RP' },
-];
-
-const TOP_ROW_COLEMAK_DH: RawKeySpec[] = [
-  { id: 'tab', primary: 'Tab', widthU: 1.5, finger: 'LP', isModifier: true },
-  { id: 'q', primary: 'Q', finger: 'LP' },
-  { id: 'w', primary: 'W', finger: 'LR' },
-  { id: 'f', primary: 'F', finger: 'LM' },
-  { id: 'p', primary: 'P', finger: 'LI' },
-  { id: 'b', primary: 'B', finger: 'LI' },
-  { id: 'j', primary: 'J', finger: 'RI' },
-  { id: 'l', primary: 'L', finger: 'RI' },
-  { id: 'u', primary: 'U', finger: 'RM' },
-  { id: 'y', primary: 'Y', finger: 'RR' },
-  { id: 'semicolon', primary: ';', shift: ':', finger: 'RP' },
-  { id: 'bracketleft', primary: '[', shift: '{', finger: 'RP' },
-  { id: 'bracketright', primary: ']', shift: '}', finger: 'RP' },
-  { id: 'backslash', primary: '\\', shift: '|', widthU: 1.5, finger: 'RP' },
-];
-
-const HOME_ROW_COLEMAK: RawKeySpec[] = [
-  { id: 'caps', primary: 'Caps', widthU: 1.75, finger: 'LP', isModifier: true },
-  { id: 'a', primary: 'A', finger: 'LP' },
-  { id: 'r', primary: 'R', finger: 'LR' },
-  { id: 's', primary: 'S', finger: 'LM' },
-  { id: 't', primary: 'T', finger: 'LI', isHome: true },
-  { id: 'd', primary: 'D', finger: 'LI' },
-  { id: 'h', primary: 'H', finger: 'RI' },
-  { id: 'n', primary: 'N', finger: 'RI', isHome: true },
-  { id: 'e', primary: 'E', finger: 'RM' },
-  { id: 'i', primary: 'I', finger: 'RR' },
-  { id: 'o', primary: 'O', finger: 'RP' },
-  { id: 'quote', primary: "'", shift: '"', finger: 'RP' },
-  { id: 'enter', primary: 'Enter', widthU: 2.25, finger: 'RP', isModifier: true },
-];
-
-const HOME_ROW_COLEMAK_DH: RawKeySpec[] = [
-  { id: 'caps', primary: 'Caps', widthU: 1.75, finger: 'LP', isModifier: true },
-  { id: 'a', primary: 'A', finger: 'LP' },
-  { id: 'r', primary: 'R', finger: 'LR' },
-  { id: 's', primary: 'S', finger: 'LM' },
-  { id: 't', primary: 'T', finger: 'LI', isHome: true },
-  { id: 'g', primary: 'G', finger: 'LI' },
-  { id: 'm', primary: 'M', finger: 'RI' },
-  { id: 'n', primary: 'N', finger: 'RI', isHome: true },
-  { id: 'e', primary: 'E', finger: 'RM' },
-  { id: 'i', primary: 'I', finger: 'RR' },
-  { id: 'o', primary: 'O', finger: 'RP' },
-  { id: 'quote', primary: "'", shift: '"', finger: 'RP' },
-  { id: 'enter', primary: 'Enter', widthU: 2.25, finger: 'RP', isModifier: true },
-];
-
-const BOTTOM_ROW_COLEMAK: RawKeySpec[] = [
-  { id: 'lshift', primary: 'Shift', widthU: 2.25, finger: 'LP', isModifier: true },
-  { id: 'z', primary: 'Z', finger: 'LP' },
-  { id: 'x', primary: 'X', finger: 'LR' },
-  { id: 'c', primary: 'C', finger: 'LM' },
-  { id: 'v', primary: 'V', finger: 'LI' },
-  { id: 'b', primary: 'B', finger: 'LI' },
-  { id: 'k', primary: 'K', finger: 'RI' },
-  { id: 'm', primary: 'M', finger: 'RI' },
-  { id: 'comma', primary: ',', shift: '<', finger: 'RM' },
-  { id: 'period', primary: '.', shift: '>', finger: 'RR' },
-  { id: 'slash', primary: '/', shift: '?', finger: 'RP' },
-  { id: 'rshift', primary: 'Shift', widthU: 2.75, finger: 'RP', isModifier: true },
-];
-
-const BOTTOM_ROW_COLEMAK_DH: RawKeySpec[] = [
-  { id: 'lshift', primary: 'Shift', widthU: 2.25, finger: 'LP', isModifier: true },
-  { id: 'x', primary: 'X', finger: 'LP' },
-  { id: 'c', primary: 'C', finger: 'LR' },
-  { id: 'd', primary: 'D', finger: 'LM' },
-  { id: 'v', primary: 'V', finger: 'LI' },
-  { id: 'z', primary: 'Z', finger: 'LI' },
-  { id: 'k', primary: 'K', finger: 'RI' },
-  { id: 'h', primary: 'H', finger: 'RI' },
-  { id: 'comma', primary: ',', shift: '<', finger: 'RM' },
-  { id: 'period', primary: '.', shift: '>', finger: 'RR' },
-  { id: 'slash', primary: '/', shift: '?', finger: 'RP' },
-  { id: 'rshift', primary: 'Shift', widthU: 2.75, finger: 'RP', isModifier: true },
-];
-
-const SPACE_ROW: RawKeySpec[] = [
-  { id: 'lctrl', primary: 'Ctrl', widthU: 1.5, finger: 'LP', isModifier: true },
-  { id: 'lalt', primary: 'Alt', widthU: 1.5, finger: 'LT', isModifier: true },
-  { id: 'space', primary: ' ', widthU: 7.5, finger: 'RT' },
-  { id: 'ralt', primary: 'Alt', widthU: 1.5, finger: 'RT', isModifier: true },
-  { id: 'rctrl', primary: 'Ctrl', widthU: 1.5, finger: 'RP', isModifier: true },
-];
-
-function buildRows(rawRows: RawKeySpec[][]): KeyDefinition[][] {
-  return rawRows.map((row, rowIndex) => {
-    const totalRowU = row.reduce((acc, k) => acc + (k.widthU ?? 1), 0);
-    // Center the bottom space row within the 15U grid
-    let xCursor = rowIndex === 4 ? (15 - totalRowU) / 2 : 0;
-    return row.map((spec) => {
-      const widthU = spec.widthU ?? 1;
-      const key: KeyDefinition = {
-        ...spec,
-        widthU,
-        cx: xCursor + widthU / 2,
-        cy: rowIndex + 0.5,
-      };
-      xCursor += widthU;
-      return key;
-    });
-  });
-}
-
-export const COLEMAK_ROWS = buildRows([
-  NUMBER_ROW,
-  TOP_ROW_COLEMAK,
-  HOME_ROW_COLEMAK,
-  BOTTOM_ROW_COLEMAK,
-  SPACE_ROW,
-]);
-
-export const COLEMAK_DH_ROWS = buildRows([
-  NUMBER_ROW,
-  TOP_ROW_COLEMAK_DH,
-  HOME_ROW_COLEMAK_DH,
-  BOTTOM_ROW_COLEMAK_DH,
-  SPACE_ROW,
-]);
 
 export function getKeyboardRows(variant: LayoutVariant): KeyDefinition[][] {
-  return variant === 'colemak-dh' ? COLEMAK_DH_ROWS : COLEMAK_ROWS;
+  return getLayoutDefinition(variant).rows;
 }
+
+const EMPTY_RESOLUTION: TargetKeyResolution = {
+  primaryKey: null,
+  shiftKey: null,
+  altGrKey: null,
+  activeFinger: null,
+  shiftFinger: null,
+  altGrFinger: null,
+};
 
 export function resolveTargetKeys(
   char: string | undefined,
   variant: LayoutVariant
 ): TargetKeyResolution {
-  if (!char) {
-    return { primaryKey: null, shiftKey: null, activeFinger: null, shiftFinger: null };
-  }
+  if (!char) return EMPTY_RESOLUTION;
 
   const rows = getKeyboardRows(variant);
   const allKeys = rows.flat();
-  const lshift = allKeys.find((k) => k.id === 'lshift') ?? null;
-  const rshift = allKeys.find((k) => k.id === 'rshift') ?? null;
+  const lshift =
+    allKeys.find((k) => k.modifierRole === 'lshift' || k.id === 'lshift') ?? null;
+  const rshift =
+    allKeys.find((k) => k.modifierRole === 'rshift' || k.id === 'rshift') ?? null;
+  const mod3l = allKeys.find((k) => k.modifierRole === 'mod3l') ?? null;
+  const mod3r = allKeys.find((k) => k.modifierRole === 'mod3r') ?? null;
+  const altGr =
+    allKeys.find((k) => k.modifierRole === 'altgr' || k.id === 'ralt') ?? null;
 
   if (char === ' ') {
     const space = allKeys.find((k) => k.id === 'space') ?? null;
     return {
       primaryKey: space,
       shiftKey: null,
+      altGrKey: null,
       activeFinger: 'RT',
       shiftFinger: null,
+      altGrFinger: null,
     };
   }
 
-  // Exact primary match (lowercase letters, digits, unshifted symbols)
+  // Pass 1: Exact primary match (lowercase letters including ä/ö/ü/ß, digits, unshifted symbols)
   for (const k of allKeys) {
     if (k.isModifier) continue;
-    if (k.primary.length === 1 && k.primary.toLowerCase() === char && char === char.toLowerCase()) {
+    if (
+      k.primary.length === 1 &&
+      char === char.toLowerCase() &&
+      k.primary.toLowerCase() === char
+    ) {
       return {
         primaryKey: k,
         shiftKey: null,
+        altGrKey: null,
         activeFinger: k.finger,
         shiftFinger: null,
+        altGrFinger: null,
       };
     }
   }
 
-  // Shifted match (uppercase letters or shifted symbols like ! @ ? :)
+  // Pass 2: Shifted match (uppercase letters A-Z / ÄÖÜ or shifted symbols)
   for (const k of allKeys) {
     if (k.isModifier) continue;
     const isUpperMatch =
       k.primary.length === 1 &&
-      /[A-Z]/.test(char) &&
+      /[A-ZÄÖÜ]/.test(char) &&
       k.primary.toUpperCase() === char;
     const isShiftSymbolMatch = k.shift === char;
 
@@ -255,13 +93,32 @@ export function resolveTargetKeys(
       return {
         primaryKey: k,
         shiftKey,
+        altGrKey: null,
         activeFinger: k.finger,
         shiftFinger,
+        altGrFinger: null,
       };
     }
   }
 
-  return { primaryKey: null, shiftKey: null, activeFinger: null, shiftFinger: null };
+  // Pass 3: Layer 3 match (AltGr on German QWERTZ, Mod3 on Neo2)
+  for (const k of allKeys) {
+    if (k.isModifier) continue;
+    if (k.altGr === char) {
+      const isLeftHandKey = k.finger.startsWith('L');
+      const layer3Key = mod3l && mod3r ? (isLeftHandKey ? mod3r : mod3l) : altGr;
+      return {
+        primaryKey: k,
+        shiftKey: null,
+        altGrKey: layer3Key,
+        activeFinger: k.finger,
+        shiftFinger: null,
+        altGrFinger: layer3Key?.finger ?? null,
+      };
+    }
+  }
+
+  return EMPTY_RESOLUTION;
 }
 
 /**

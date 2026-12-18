@@ -296,3 +296,140 @@ test('resolveTypingStep accepts a single optional space immediately after line w
   assert.equal(directFirstChar.advanceCursor, true);
   assert.equal(directFirstChar.nextAwaitingOptionalNewlineSpace, false);
 });
+
+import {
+  LAYOUT_ORDER,
+  LAYOUT_REGISTRY,
+  getProgressionChars,
+  translateScancodeToLayoutChar,
+} from './layouts';
+import { GERMAN_WORDS } from './words';
+
+test('All 9 layouts have exact 15U rows, unique progression chars, and 100% resolvable keys', () => {
+  assert.equal(LAYOUT_ORDER.length, 9);
+
+  for (const id of LAYOUT_ORDER) {
+    const def = LAYOUT_REGISTRY[id];
+    assert.ok(def, `Missing layout ${id}`);
+
+    // Rows 0..3 sum to 15U; space row (row 4) sums to 13.5U (centered inside 15U)
+    for (let r = 0; r < 4; r++) {
+      const rowU = def.rows[r].reduce((sum, k) => sum + k.widthU, 0);
+      assert.equal(rowU, 15, `Layout ${id} row ${r} expected 15U, got ${rowU}`);
+    }
+    const spaceRowU = def.rows[4].reduce((sum, k) => sum + k.widthU, 0);
+    assert.equal(spaceRowU, 13.5, `Layout ${id} space row expected 13.5U, got ${spaceRowU}`);
+
+    // Zero duplicate chars in progressionOrder
+    const chars = def.progressionOrder.split('');
+    const seen = new Set<string>();
+    for (const ch of chars) {
+      assert.ok(!seen.has(ch), `Duplicate progression char "${ch}" in ${id}`);
+      seen.add(ch);
+    }
+
+    // Every character in progressionOrder maps to an on-screen key
+    for (const ch of chars) {
+      const res = resolveTargetKeys(ch, id);
+      assert.ok(
+        res.primaryKey !== null,
+        `Layout ${id} progression char "${ch}" failed resolveTargetKeys`
+      );
+    }
+  }
+});
+
+test('Layouts use tailored home-row-first progression and per-layout level-ups', () => {
+  assert.equal(getProgressionChars('dvorak').slice(0, 9), ' uhetonas');
+  assert.equal(getProgressionChars('qwerty').slice(0, 8), ' jfdksla');
+  assert.equal(getProgressionChars('qwertz').slice(0, 8), ' fjdksla');
+  assert.equal(getProgressionChars('neo2').slice(0, 11), ' enarisutod');
+  assert.equal(getProgressionChars('graphite').slice(0, 9), ' thsareni');
+  assert.equal(getProgressionChars('gallium').slice(0, 9), ' thsareni');
+  assert.equal(getProgressionChars('workman').slice(0, 9), ' tnhesoai');
+
+  // Dvorak level 1 starts on 'u' and unlocks 'h'
+  let dvorakState = createInitialProgressState(1, 2, 'dvorak');
+  const dvorakSettings = {
+    ...DEFAULT_SETTINGS,
+    layoutVariant: 'dvorak' as const,
+    consecutiveTarget: 2,
+    targetWpm: 0,
+  };
+  assert.deepEqual(getTrainingChars(dvorakState.level, dvorakState.inARow, 2, 'dvorak'), ['u']);
+  dvorakState = applyKeystroke(dvorakState, 'u', 'u', 180, dvorakSettings).nextState;
+  const lvlUp = applyKeystroke(dvorakState, 'u', 'u', 180, dvorakSettings);
+  assert.equal(lvlUp.leveledUp, true);
+  assert.equal(lvlUp.unlockedChar, 'h');
+});
+
+test('ISO QWERTZ AltGr and Neo2 opposite-hand Mod3 chords resolve accurately', () => {
+  const euroQwertz = resolveTargetKeys('€', 'qwertz');
+  assert.equal(euroQwertz.primaryKey?.id, 'e');
+  assert.equal(euroQwertz.altGrKey?.id, 'ralt');
+  assert.equal(euroQwertz.altGrFinger, 'RT');
+
+  const umlautU = resolveTargetKeys('ü', 'qwertz');
+  assert.equal(umlautU.primaryKey?.scancode, 'BracketLeft');
+  assert.equal(umlautU.altGrKey, null);
+
+  // Neo2 '(' is on right index ('n'), so Mod3 uses Left Pinky ('mod3l')
+  const openParenNeo = resolveTargetKeys('(', 'neo2');
+  assert.equal(openParenNeo.primaryKey?.id, 'n');
+  assert.equal(openParenNeo.activeFinger, 'RI');
+  assert.equal(openParenNeo.altGrKey?.id, 'mod3l');
+  assert.equal(openParenNeo.altGrFinger, 'LP');
+
+  // Neo2 '{' is on left middle ('a'), so Mod3 uses Right Pinky ('mod3r')
+  const openBraceNeo = resolveTargetKeys('{', 'neo2');
+  assert.equal(openBraceNeo.primaryKey?.id, 'a');
+  assert.equal(openBraceNeo.activeFinger, 'LM');
+  assert.equal(openBraceNeo.altGrKey?.id, 'mod3r');
+  assert.equal(openBraceNeo.altGrFinger, 'RP');
+});
+
+test('Physical hardware scancode emulation maps keys across layouts including Shift and Layer 3', () => {
+  assert.equal(translateScancodeToLayoutChar('KeyF', false, false, 'colemak'), 't');
+  assert.equal(translateScancodeToLayoutChar('KeyF', false, false, 'dvorak'), 'u');
+  assert.equal(translateScancodeToLayoutChar('KeyF', false, false, 'graphite'), 's');
+  assert.equal(translateScancodeToLayoutChar('KeyF', false, false, 'qwertz'), 'f');
+
+  assert.equal(translateScancodeToLayoutChar('KeyY', false, false, 'qwertz'), 'z');
+  assert.equal(translateScancodeToLayoutChar('KeyY', true, false, 'qwertz'), 'Z');
+  assert.equal(translateScancodeToLayoutChar('BracketLeft', false, false, 'qwertz'), 'ü');
+  assert.equal(translateScancodeToLayoutChar('BracketLeft', true, false, 'qwertz'), 'Ü');
+  assert.equal(translateScancodeToLayoutChar('KeyE', false, true, 'qwertz'), '€');
+
+  assert.equal(translateScancodeToLayoutChar('BracketLeft', false, false, 'neo2'), 'ß');
+  assert.equal(translateScancodeToLayoutChar('KeyJ', false, true, 'neo2'), '(');
+  assert.equal(translateScancodeToLayoutChar('KeyD', false, true, 'neo2'), '{');
+});
+
+test('German QWERTZ and Neo2 use German word vocabulary automatically', () => {
+  const germanSet = new Set(GERMAN_WORDS);
+  const qwertzState = createInitialProgressState(30, 10, 'qwertz');
+  const qwertzLine = generatePracticeLine(
+    qwertzState,
+    { ...DEFAULT_SETTINGS, layoutVariant: 'qwertz', mode: 'speedtest' },
+    60,
+    () => 0.5
+  );
+  const words = qwertzLine.split(' ');
+  assert.ok(words.length > 0);
+  for (const w of words) {
+    assert.ok(germanSet.has(w), `Expected German word, got "${w}"`);
+  }
+
+  // Words mode at Neo2 full-letter level uses only unlocked German words
+  const neoState = createInitialProgressState(30, 10, 'neo2');
+  const allowedNeo = new Set(getLevelChars(neoState.level, 'neo2').map((c) => c.toLowerCase()));
+  const neoWordsLine = generatePracticeLine(
+    neoState,
+    { ...DEFAULT_SETTINGS, layoutVariant: 'neo2', mode: 'words' },
+    50,
+    () => 0.2
+  );
+  for (const ch of neoWordsLine) {
+    assert.ok(allowedNeo.has(ch.toLowerCase()), `Unexpected char '${ch}' in '${neoWordsLine}'`);
+  }
+});

@@ -1,15 +1,19 @@
-import { COMMON_WORDS } from './words';
+import { getWordsForLanguage } from './words';
+import {
+  KEYZEN_COLEMAK_CHARS,
+  getLayoutDefinition,
+  getProgressionChars,
+  type LayoutVariant,
+} from './layouts';
 
 /**
- * Exact progressive character sequence from first20hours/keyzen-colemak.
- * Home row & high-frequency Colemak letters first, followed by top/bottom rows,
- * digits, punctuation, uppercase letters, and programming symbols.
+ * Default Colemak character progression sequence kept exported as KEYZEN_CHARS
+ * for backward compatibility; per-layout sequences live in layouts.ts.
  */
-export const KEYZEN_CHARS =
-  " ntesiroahdjglpufywqbkvmcxz1234567890'\",.!?:;/@$%&#*()_ABCDEFGHIJKLMNOPQRSTUVWXYZ~+-={}|^<>`[]\\";
+export const KEYZEN_CHARS = KEYZEN_COLEMAK_CHARS;
 
 export type PracticeMode = 'drills' | 'words' | 'speedtest';
-export type LayoutVariant = 'colemak' | 'colemak-dh';
+export type { LayoutVariant };
 
 export interface KeyzenSettings {
   consecutiveTarget: number;
@@ -19,6 +23,7 @@ export interface KeyzenSettings {
   mode: PracticeMode;
   durationSeconds: number; // 0 = endless zen, or 30 / 60 / 120
   layoutVariant: LayoutVariant;
+  emulateLayout: boolean;
   soundEnabled: boolean;
   showHands: boolean;
   showKeyboard: boolean;
@@ -32,6 +37,7 @@ export const DEFAULT_SETTINGS: KeyzenSettings = {
   mode: 'drills',
   durationSeconds: 60,
   layoutVariant: 'colemak',
+  emulateLayout: false,
   soundEnabled: true,
   showHands: true,
   showKeyboard: true,
@@ -150,23 +156,25 @@ export function createEmptyKeyStats(char: string, initialStreak = 0): KeyStats {
 
 export function createInitialProgressState(
   level = 1,
-  consecutiveTarget = DEFAULT_SETTINGS.consecutiveTarget
+  consecutiveTarget = DEFAULT_SETTINGS.consecutiveTarget,
+  layoutVariant: LayoutVariant = 'colemak'
 ): KeyzenProgressState {
-  const clampedLevel = Math.max(1, Math.min(level, KEYZEN_CHARS.length - 1));
+  const chars = getProgressionChars(layoutVariant);
+  const clampedLevel = Math.max(1, Math.min(level, chars.length - 1));
   const inARow: Record<string, number> = {};
   const keyStats: Record<string, KeyStats> = {};
 
-  for (let i = 0; i < KEYZEN_CHARS.length; i++) {
-    const ch = KEYZEN_CHARS[i];
-    // Classic Keyzen-Colemak: previously unlocked keys start at consecutiveTarget,
-    // while the newly introduced level key starts at 0 so it is actively drilled.
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    // Previously unlocked keys start at consecutiveTarget, while the newly introduced
+    // level key starts at 0 so it is actively drilled.
     const streak = i < clampedLevel ? consecutiveTarget : 0;
     inARow[ch] = streak;
     keyStats[ch] = createEmptyKeyStats(ch, streak);
   }
-  inARow[KEYZEN_CHARS[clampedLevel]] = 0;
-  keyStats[KEYZEN_CHARS[clampedLevel]].inARow = 0;
-  keyStats[KEYZEN_CHARS[clampedLevel]].bestStreak = 0;
+  inARow[chars[clampedLevel]] = 0;
+  keyStats[chars[clampedLevel]].inARow = 0;
+  keyStats[chars[clampedLevel]].bestStreak = 0;
 
   return {
     level: clampedLevel,
@@ -185,14 +193,16 @@ export function createInitialProgressState(
 export function setProgressLevel(
   state: KeyzenProgressState,
   level: number,
-  consecutiveTarget: number
+  consecutiveTarget: number,
+  layoutVariant: LayoutVariant = 'colemak'
 ): KeyzenProgressState {
-  const clampedLevel = Math.max(1, Math.min(level, KEYZEN_CHARS.length - 1));
+  const chars = getProgressionChars(layoutVariant);
+  const clampedLevel = Math.max(1, Math.min(level, chars.length - 1));
   const inARow: Record<string, number> = { ...state.inARow };
   const keyStats: Record<string, KeyStats> = { ...state.keyStats };
 
-  for (let i = 0; i < KEYZEN_CHARS.length; i++) {
-    const ch = KEYZEN_CHARS[i];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
     const existing = keyStats[ch] ?? createEmptyKeyStats(ch, 0);
     if (i < clampedLevel) {
       inARow[ch] = consecutiveTarget;
@@ -218,17 +228,22 @@ export function setProgressLevel(
   };
 }
 
-export function getLevelChars(level: number): string[] {
-  const clamped = Math.max(1, Math.min(level, KEYZEN_CHARS.length - 1));
-  return KEYZEN_CHARS.slice(0, clamped + 1).split('');
+export function getLevelChars(
+  level: number,
+  layoutVariant: LayoutVariant = 'colemak'
+): string[] {
+  const chars = getProgressionChars(layoutVariant);
+  const clamped = Math.max(1, Math.min(level, chars.length - 1));
+  return chars.slice(0, clamped + 1).split('');
 }
 
 export function getTrainingChars(
   level: number,
   inARow: Record<string, number>,
-  consecutiveTarget: number
+  consecutiveTarget: number,
+  layoutVariant: LayoutVariant = 'colemak'
 ): string[] {
-  const levelChars = getLevelChars(level);
+  const levelChars = getLevelChars(level, layoutVariant);
   return levelChars.filter((ch) => (inARow[ch] ?? 0) < consecutiveTarget);
 }
 
@@ -237,7 +252,7 @@ function pickRandom<T>(items: T[], rng: () => number): T {
 }
 
 /**
- * Exact Keyzen-Colemak word/chunk generation algorithm:
+ * Adaptive Keyzen chunk generation algorithm:
  * Prioritizes characters in trainingChars (those below consecutiveTarget),
  * preventing consecutive identical characters, and fills with unlocked levelChars.
  */
@@ -246,10 +261,11 @@ export function generateKeyzenChunk(
   inARow: Record<string, number>,
   consecutiveTarget: number,
   wordLength: number,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  layoutVariant: LayoutVariant = 'colemak'
 ): string {
-  const levelChars = getLevelChars(level);
-  const trainingChars = getTrainingChars(level, inARow, consecutiveTarget);
+  const levelChars = getLevelChars(level, layoutVariant);
+  const trainingChars = getTrainingChars(level, inARow, consecutiveTarget, layoutVariant);
   const nonSpaceLevelChars = levelChars.filter((c) => c !== ' ');
   const nonSpaceTrainingChars = trainingChars.filter((c) => c !== ' ');
 
@@ -263,22 +279,19 @@ export function generateKeyzenChunk(
     if (candidate !== undefined && candidate !== chunk[chunk.length - 1]) {
       chunk += candidate;
     } else {
-      const fallbackPool = nonSpaceLevelChars.length > 1
-        ? nonSpaceLevelChars.filter((c) => c !== chunk[chunk.length - 1])
-        : nonSpaceLevelChars;
+      const fallbackPool =
+        nonSpaceLevelChars.length > 1
+          ? nonSpaceLevelChars.filter((c) => c !== chunk[chunk.length - 1])
+          : nonSpaceLevelChars;
       chunk += pickRandom(fallbackPool.length > 0 ? fallbackPool : nonSpaceLevelChars, rng);
     }
   }
-  return chunk || 'n';
+  return chunk || nonSpaceLevelChars[0] || getProgressionChars(layoutVariant)[1] || 'n';
 }
 
 /**
  * Generates a line of practice text up to maxLineLength characters.
- * Supports:
- *  - 'drills': Keyzen-Colemak adaptive character chunks separated by spaces
- *  - 'words': Real English words composed exclusively of unlocked Keyzen characters,
- *             heavily weighted toward words containing active trainingChars
- *  - 'speedtest': Standard TypingCat-style English word stream
+ * Automatically picks English or German vocabulary based on the active layout.
  */
 export function generatePracticeLine(
   state: KeyzenProgressState,
@@ -286,12 +299,14 @@ export function generatePracticeLine(
   maxLineLength = 52,
   rng: () => number = Math.random
 ): string {
+  const layoutDef = getLayoutDefinition(settings.layoutVariant);
+  const wordPool = getWordsForLanguage(layoutDef.language);
   const tokens: string[] = [];
   let currentLength = 0;
 
   if (settings.mode === 'speedtest') {
     while (currentLength < maxLineLength) {
-      const word = pickRandom(COMMON_WORDS, rng);
+      const word = pickRandom(wordPool, rng);
       const nextLen = currentLength === 0 ? word.length : currentLength + 1 + word.length;
       if (nextLen > maxLineLength && tokens.length > 0) break;
       tokens.push(word);
@@ -301,14 +316,17 @@ export function generatePracticeLine(
   }
 
   if (settings.mode === 'words') {
-    const levelCharsSet = new Set(getLevelChars(state.level).map((c) => c.toLowerCase()));
+    const levelCharsSet = new Set(
+      getLevelChars(state.level, settings.layoutVariant).map((c) => c.toLowerCase())
+    );
     const trainingChars = getTrainingChars(
       state.level,
       state.inARow,
-      settings.consecutiveTarget
+      settings.consecutiveTarget,
+      settings.layoutVariant
     ).filter((c) => c !== ' ');
 
-    const eligibleWords = COMMON_WORDS.filter((w) =>
+    const eligibleWords = wordPool.filter((w) =>
       w.split('').every((ch) => levelCharsSet.has(ch.toLowerCase()))
     );
 
@@ -328,17 +346,18 @@ export function generatePracticeLine(
       }
       return tokens.join(' ');
     }
-    // At very early levels (e.g. level 1–3) before enough real words exist, fall back smoothly to Keyzen drills
+    // At very early levels before enough real words exist, fall back smoothly to adaptive drills
   }
 
-  // Default: 'drills' (Keyzen-Colemak algorithm)
+  // Default: 'drills'
   while (currentLength < maxLineLength) {
     const chunk = generateKeyzenChunk(
       state.level,
       state.inARow,
       settings.consecutiveTarget,
       settings.wordLength,
-      rng
+      rng,
+      settings.layoutVariant
     );
     const nextLen = currentLength === 0 ? chunk.length : currentLength + 1 + chunk.length;
     if (nextLen > maxLineLength && tokens.length > 0) break;
@@ -427,7 +446,8 @@ export function applyKeystroke(
       lastPracticedAt: nowTimestamp,
       history: nextHistory,
     };
-    if (typedChar !== expectedChar && KEYZEN_CHARS.includes(typedChar)) {
+    const chars = getProgressionChars(settings.layoutVariant);
+    if (typedChar !== expectedChar && chars.includes(typedChar)) {
       const typedStats =
         nextKeyStats[typedChar] ?? createEmptyKeyStats(typedChar, nextInARow[typedChar] ?? 0);
       nextInARow[typedChar] = 0;
@@ -453,20 +473,32 @@ export function applyKeystroke(
   let newLevel = state.level;
   let unlockedChar: string | null = null;
 
+  const chars = getProgressionChars(settings.layoutVariant);
+
   // Check Keyzen level-up condition: all unlocked chars have reached consecutiveTarget
   if (settings.mode !== 'speedtest') {
-    const remaining = getTrainingChars(state.level, nextInARow, settings.consecutiveTarget);
-    if (remaining.length === 0 && state.level < KEYZEN_CHARS.length - 1) {
+    const remaining = getTrainingChars(
+      state.level,
+      nextInARow,
+      settings.consecutiveTarget,
+      settings.layoutVariant
+    );
+    if (remaining.length === 0 && state.level < chars.length - 1) {
       newLevel = state.level + 1;
-      unlockedChar = KEYZEN_CHARS[newLevel];
-      nextState = setProgressLevel(nextState, newLevel, settings.consecutiveTarget);
+      unlockedChar = chars[newLevel];
+      nextState = setProgressLevel(
+        nextState,
+        newLevel,
+        settings.consecutiveTarget,
+        settings.layoutVariant
+      );
       leveledUp = true;
     }
   }
 
   let masteredCount = 0;
-  for (let i = 0; i <= nextState.level; i++) {
-    const ch = KEYZEN_CHARS[i];
+  for (let i = 0; i <= nextState.level && i < chars.length; i++) {
+    const ch = chars[i];
     if ((nextState.inARow[ch] ?? 0) >= settings.consecutiveTarget) {
       masteredCount++;
     }
@@ -730,17 +762,19 @@ export type MasterySubcategory = 'level' | 'mastered' | 'accuracy' | 'wpm';
 export function getSubcategoryChars(
   state: KeyzenProgressState,
   subcategory: MasterySubcategory,
-  consecutiveTarget: number
+  consecutiveTarget: number,
+  layoutVariant: LayoutVariant = 'colemak'
 ): string[] {
+  const chars = getProgressionChars(layoutVariant);
   if (subcategory === 'level') {
-    return KEYZEN_CHARS.slice(0, state.level + 1).split('');
+    return chars.slice(0, state.level + 1).split('');
   }
   if (subcategory === 'mastered') {
-    const unlocked = KEYZEN_CHARS.slice(0, state.level + 1).split('');
+    const unlocked = chars.slice(0, state.level + 1).split('');
     return unlocked.filter((ch) => (state.inARow[ch] ?? 0) >= consecutiveTarget);
   }
   // 'accuracy' & 'wpm': all unlocked or previously practiced keys
-  return KEYZEN_CHARS.split('').filter((ch, i) => {
+  return chars.split('').filter((ch, i) => {
     const st = state.keyStats[ch];
     return i <= state.level || (st ? st.hits + st.misses > 0 : false);
   });

@@ -27,8 +27,14 @@ export const SubcategoryTrendChart: React.FC<SubcategoryTrendChartProps> = ({
   onClose,
 }) => {
   const chars = useMemo(
-    () => getSubcategoryChars(progress, subcategory, settings.consecutiveTarget),
-    [progress, subcategory, settings.consecutiveTarget]
+    () =>
+      getSubcategoryChars(
+        progress,
+        subcategory,
+        settings.consecutiveTarget,
+        settings.layoutVariant
+      ),
+    [progress, subcategory, settings.consecutiveTarget, settings.layoutVariant]
   );
 
   const aggStats = useMemo(

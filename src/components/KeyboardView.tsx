@@ -53,6 +53,7 @@ const FLAT_KEY_MODIFIER =
 
 const SPAN_CLASS: Record<number, string> = {
   4: 'col-span-4',
+  5: 'col-span-5',
   6: 'col-span-6',
   7: 'col-span-7',
   8: 'col-span-8',
@@ -123,6 +124,8 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
 
               const isTargetPrimary = resolution.primaryKey?.id === k.id;
               const isTargetShift = resolution.shiftKey?.id === k.id;
+              const isTargetAltGr = resolution.altGrKey?.id === k.id;
+              const isTargetChord = isTargetPrimary || isTargetShift || isTargetAltGr;
               const isPressed = pressedResolution?.primaryKey?.id === k.id;
 
               const inspectCharLower = k.primary === ' ' ? ' ' : k.primary.toLowerCase();
@@ -138,7 +141,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                 : FINGER_TINT_CLASSES[k.finger] ?? FLAT_KEY_DEFAULT;
 
               let keyStateClasses = heatmapClasses ?? trainerTintClasses;
-              if (!heatmapMode && (isTargetPrimary || isTargetShift)) {
+              if (!heatmapMode && isTargetChord) {
                 keyStateClasses = 'bg-amber-400 border-amber-300 text-slate-950';
               }
               if (!heatmapMode && isPressed && isErrorFlash) {
@@ -185,9 +188,18 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                   {k.isHome && (
                     <span
                       className={`mt-0.5 h-[2px] w-3 rounded-full ${
-                        isTargetPrimary ? 'bg-slate-950' : 'bg-slate-400/50'
+                        isTargetChord ? 'bg-slate-950' : 'bg-slate-400/50'
                       }`}
                     />
+                  )}
+                  {k.altGr && !heatmapMode && (
+                    <span
+                      className={`absolute bottom-[2px] right-[4px] text-[8px] sm:text-[9px] leading-none font-normal ${
+                        isTargetChord ? 'text-slate-950/80 font-semibold' : 'opacity-50'
+                      }`}
+                    >
+                      {k.altGr}
+                    </span>
                   )}
                   {heatmapMode && keyStats && keyStats.hits + keyStats.misses > 0 && (
                     <span className="mt-0.5 text-[8px] sm:text-[9px] font-mono-typing tabular-nums opacity-85">
@@ -227,9 +239,9 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
         {showHands && !heatmapMode && (
           <AnimatedHands
             primaryKey={resolution.primaryKey}
-            shiftKey={resolution.shiftKey}
+            shiftKey={resolution.shiftKey ?? resolution.altGrKey}
             activeFinger={resolution.activeFinger}
-            shiftFinger={resolution.shiftFinger}
+            shiftFinger={resolution.shiftFinger ?? resolution.altGrFinger}
             isPressing={!!lastPressedChar && lastOutcome !== 'error'}
             isErrorFlash={isErrorFlash}
           />

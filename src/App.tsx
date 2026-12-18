@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HelpCircle, Keyboard, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Cpu, HelpCircle, Keyboard, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
-  KEYZEN_CHARS,
   applyKeystroke,
   computeSessionAccuracy,
   computeSessionWpm,
@@ -13,8 +12,18 @@ import {
   setProgressLevel,
   type KeyzenProgressState,
   type KeyzenSettings,
+  type LayoutVariant,
   type PracticeMode,
 } from './engine/keyzen';
+import {
+  LAYOUT_GROUPS,
+  LAYOUT_ORDER,
+  LAYOUT_REGISTRY,
+  getLayoutDefinition,
+  getProgressionChars,
+  isValidLayoutVariant,
+  translateScancodeToLayoutChar,
+} from './engine/layouts';
 import { KeyboardView } from './components/KeyboardView';
 import { KeyMasteryView } from './components/KeyMasteryView';
 import { KeyzenProgressionStrip } from './components/KeyzenProgressionStrip';
@@ -39,12 +48,14 @@ import {
   playLevelUpChime,
 } from './utils/sound';
 
+const STORAGE_PROGRESS_BY_LAYOUT_KEY = 'keyflow_progress_by_layout_v2';
 const STORAGE_PROGRESS_KEY = 'keyflow_progress_v1';
 const LEGACY_PROGRESS_KEY = 'keyzen_flow_progress_v1';
 const STORAGE_SETTINGS_KEY = 'keyflow_settings_v1';
 const LEGACY_SETTINGS_KEY = 'keyzen_flow_settings_v1';
 
 type ActiveTab = 'trainer' | 'mastery' | 'settings';
+type ProgressByLayoutMap = Partial<Record<LayoutVariant, KeyzenProgressState>>;
 
 function loadSavedSettings(): KeyzenSettings {
   try {
@@ -52,26 +63,69 @@ function loadSavedSettings(): KeyzenSettings {
       localStorage.getItem(STORAGE_SETTINGS_KEY) ??
       localStorage.getItem(LEGACY_SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<KeyzenSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      layoutVariant: isValidLayoutVariant(parsed.layoutVariant)
+        ? parsed.layoutVariant
+        : DEFAULT_SETTINGS.layoutVariant,
+      emulateLayout:
+        typeof parsed.emulateLayout === 'boolean'
+          ? parsed.emulateLayout
+          : DEFAULT_SETTINGS.emulateLayout,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
 }
 
-function loadSavedProgress(consecutiveTarget: number): KeyzenProgressState {
+function loadSavedProgressByLayout(
+  initialLayout: LayoutVariant,
+  consecutiveTarget: number
+): ProgressByLayoutMap {
   try {
-    const raw =
+    const rawV2 = localStorage.getItem(STORAGE_PROGRESS_BY_LAYOUT_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Record<string, KeyzenProgressState>;
+      if (parsed && typeof parsed === 'object') {
+        const cleaned: ProgressByLayoutMap = {};
+        for (const [key, val] of Object.entries(parsed)) {
+          if (
+            isValidLayoutVariant(key) &&
+            val &&
+            typeof val.level === 'number' &&
+            val.inARow
+          ) {
+            cleaned[key] = val;
+          }
+        }
+        if (cleaned[initialLayout]) {
+          return cleaned;
+        }
+        return {
+          ...cleaned,
+          [initialLayout]: createInitialProgressState(1, consecutiveTarget, initialLayout),
+        };
+      }
+    }
+
+    // Lossless migration from single-layout v1 storage
+    const rawLegacy =
       localStorage.getItem(STORAGE_PROGRESS_KEY) ??
       localStorage.getItem(LEGACY_PROGRESS_KEY);
-    if (!raw) return createInitialProgressState(1, consecutiveTarget);
-    const parsed = JSON.parse(raw) as KeyzenProgressState;
-    if (typeof parsed.level !== 'number' || !parsed.inARow) {
-      return createInitialProgressState(1, consecutiveTarget);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy) as KeyzenProgressState;
+      if (typeof parsedLegacy.level === 'number' && parsedLegacy.inARow) {
+        return { [initialLayout]: parsedLegacy };
+      }
     }
-    return parsed;
   } catch {
-    return createInitialProgressState(1, consecutiveTarget);
+    // Fall back to clean initial state
   }
+  return {
+    [initialLayout]: createInitialProgressState(1, consecutiveTarget, initialLayout),
+  };
 }
 
 function buildThreeLines(
@@ -88,9 +142,21 @@ function buildThreeLines(
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('trainer');
   const [settings, setSettings] = useState<KeyzenSettings>(() => loadSavedSettings());
-  const [progress, setProgress] = useState<KeyzenProgressState>(() =>
-    loadSavedProgress(loadSavedSettings().consecutiveTarget)
+  const [progressByLayout, setProgressByLayout] = useState<ProgressByLayoutMap>(() => {
+    const savedSettings = loadSavedSettings();
+    return loadSavedProgressByLayout(
+      savedSettings.layoutVariant,
+      savedSettings.consecutiveTarget
+    );
+  });
+
+  const progress = useMemo(
+    () =>
+      progressByLayout[settings.layoutVariant] ??
+      createInitialProgressState(1, settings.consecutiveTarget, settings.layoutVariant),
+    [progressByLayout, settings.layoutVariant, settings.consecutiveTarget]
   );
+
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       return shouldAutoStartTutorial(
@@ -127,8 +193,9 @@ export default function App() {
   const hiddenInputRef = useRef<HTMLInputElement | null>(null);
   const pressTimeoutRef = useRef<number | null>(null);
   const bannerTimeoutRef = useRef<number | null>(null);
+  const heldScancodesRef = useRef<Set<string>>(new Set());
 
-  // Persist settings & progress
+  // Persist settings & per-layout progress
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
@@ -139,11 +206,32 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(progress));
+      localStorage.setItem(STORAGE_PROGRESS_BY_LAYOUT_KEY, JSON.stringify(progressByLayout));
     } catch {
       // Ignore quota issues
     }
-  }, [progress]);
+  }, [progressByLayout]);
+
+  const setActiveProgress = useCallback(
+    (
+      updater:
+        | KeyzenProgressState
+        | ((prev: KeyzenProgressState) => KeyzenProgressState),
+      variant: LayoutVariant = settings.layoutVariant,
+      consecutiveTarget = settings.consecutiveTarget
+    ) => {
+      setProgressByLayout((prevMap) => {
+        const current =
+          prevMap[variant] ?? createInitialProgressState(1, consecutiveTarget, variant);
+        const nextVal = typeof updater === 'function' ? updater(current) : updater;
+        return {
+          ...prevMap,
+          [variant]: nextVal,
+        };
+      });
+    },
+    [settings.layoutVariant, settings.consecutiveTarget]
+  );
 
   const focusTypingStage = useCallback(() => {
     setIsStageFocused(true);
@@ -191,7 +279,7 @@ export default function App() {
       if (settings.durationSeconds > 0 && elapsed >= settings.durationSeconds * 1000) {
         setIsFinished(true);
         const finalWpm = computeSessionWpm(roundCorrect, settings.durationSeconds * 1000);
-        setProgress((prev) => {
+        setActiveProgress((prev) => {
           const nextBest = Math.max(prev.bestSessionWpm, finalWpm);
           const nextSessionHistory = [
             ...(prev.sessionHistory ?? []),
@@ -214,33 +302,70 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(timer);
-  }, [sessionStartMs, isFinished, activeTab, settings.durationSeconds, roundCorrect]);
+  }, [
+    sessionStartMs,
+    isFinished,
+    activeTab,
+    tutorialOpen,
+    settings.durationSeconds,
+    roundCorrect,
+    setActiveProgress,
+  ]);
 
   const handleUpdateSettings = useCallback(
     (patch: Partial<KeyzenSettings>) => {
-      setSettings((prev) => {
-        const next = { ...prev, ...patch };
-        if (
-          patch.mode !== undefined ||
-          patch.wordLength !== undefined ||
-          patch.durationSeconds !== undefined ||
-          patch.consecutiveTarget !== undefined
-        ) {
-          resetRound(progress, next);
+      const next = { ...settings, ...patch };
+      setSettings(next);
+
+      if (patch.layoutVariant !== undefined && patch.layoutVariant !== settings.layoutVariant) {
+        const nextLayout = patch.layoutVariant;
+        const nextLayoutProgress =
+          progressByLayout[nextLayout] ??
+          createInitialProgressState(1, next.consecutiveTarget, nextLayout);
+
+        if (!progressByLayout[nextLayout]) {
+          setProgressByLayout((prev) => ({
+            ...prev,
+            [nextLayout]: nextLayoutProgress,
+          }));
         }
-        return next;
-      });
+
+        const def = getLayoutDefinition(nextLayout);
+        setLevelUpBanner(
+          `Layout: ${def.name}${def.language === 'de' ? ' (German)' : ''}`
+        );
+        if (bannerTimeoutRef.current) window.clearTimeout(bannerTimeoutRef.current);
+        bannerTimeoutRef.current = window.setTimeout(() => setLevelUpBanner(null), 2800);
+
+        resetRound(nextLayoutProgress, next);
+        return;
+      }
+
+      if (
+        patch.mode !== undefined ||
+        patch.wordLength !== undefined ||
+        patch.durationSeconds !== undefined ||
+        patch.consecutiveTarget !== undefined
+      ) {
+        resetRound(progress, next);
+      }
     },
-    [progress, resetRound]
+    [settings, progress, progressByLayout, resetRound]
   );
 
   const handleJumpToLevel = useCallback(
     (lvl: number) => {
-      const updated = setProgressLevel(progress, lvl, settings.consecutiveTarget);
-      setProgress(updated);
+      const chars = getProgressionChars(settings.layoutVariant);
+      const updated = setProgressLevel(
+        progress,
+        lvl,
+        settings.consecutiveTarget,
+        settings.layoutVariant
+      );
+      setActiveProgress(updated);
       setLevelUpBanner(
         `Jumped to Level ${updated.level}: "${
-          KEYZEN_CHARS[updated.level] === ' ' ? 'Space' : KEYZEN_CHARS[updated.level]
+          chars[updated.level] === ' ' ? 'Space' : chars[updated.level]
         }"`
       );
       if (bannerTimeoutRef.current) window.clearTimeout(bannerTimeoutRef.current);
@@ -248,14 +373,18 @@ export default function App() {
       resetRound(updated, settings);
       setActiveTab('trainer');
     },
-    [progress, settings, resetRound]
+    [progress, settings, setActiveProgress, resetRound]
   );
 
   const handleResetProgress = useCallback(() => {
-    const fresh = createInitialProgressState(1, settings.consecutiveTarget);
-    setProgress(fresh);
+    const fresh = createInitialProgressState(
+      1,
+      settings.consecutiveTarget,
+      settings.layoutVariant
+    );
+    setActiveProgress(fresh);
     resetRound(fresh, settings);
-  }, [settings, resetRound]);
+  }, [settings, setActiveProgress, resetRound]);
 
   const processCharacter = useCallback(
     (typedChar: string) => {
@@ -289,7 +418,7 @@ export default function App() {
         now
       );
 
-      setProgress(result.nextState);
+      setActiveProgress(result.nextState);
       setLastPressedChar(typedChar);
       setLastOutcome(result.outcome);
       setAwaitingOptionalNewlineSpace(step.nextAwaitingOptionalNewlineSpace);
@@ -356,14 +485,28 @@ export default function App() {
       evaluations,
       awaitingOptionalNewlineSpace,
       tutorialOpen,
+      setActiveProgress,
     ]
   );
 
-  // Global physical keyboard capture on Trainer screen
+  // Global physical keyboard capture on Trainer screen (with optional scancode layout emulation)
   useEffect(() => {
+    const PURE_MODIFIER_CODES = new Set([
+      'ShiftLeft',
+      'ShiftRight',
+      'ControlLeft',
+      'ControlRight',
+      'AltLeft',
+      'AltRight',
+      'MetaLeft',
+      'MetaRight',
+      'CapsLock',
+    ]);
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      heldScancodesRef.current.add(e.code);
+
       if (activeTab !== 'trainer' || isFinished || tutorialOpen) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const target = e.target as HTMLElement | null;
       if (
@@ -378,15 +521,75 @@ export default function App() {
 
       if (e.key === 'Tab') return;
 
+      const isAltGraph =
+        e.getModifierState?.('AltGraph') ||
+        heldScancodesRef.current.has('AltRight') ||
+        (e.ctrlKey && e.altKey);
+
+      if (settings.emulateLayout) {
+        if (e.metaKey || (e.ctrlKey && !e.altKey)) return;
+        if (e.altKey && !isAltGraph) return;
+
+        // Prevent OS CapsLock toggle when holding Neo2 Mod3 left key
+        if (settings.layoutVariant === 'neo2' && (e.code === 'CapsLock' || e.code === 'Backslash')) {
+          e.preventDefault();
+          return;
+        }
+
+        if (PURE_MODIFIER_CODES.has(e.code)) return;
+
+        const mod3Active =
+          settings.layoutVariant === 'neo2' &&
+          (heldScancodesRef.current.has('CapsLock') ||
+            heldScancodesRef.current.has('Backslash'));
+        const layer3Active = isAltGraph || mod3Active;
+
+        const emulatedChar = translateScancodeToLayoutChar(
+          e.code,
+          e.shiftKey,
+          layer3Active,
+          settings.layoutVariant
+        );
+        if (emulatedChar) {
+          e.preventDefault();
+          processCharacter(emulatedChar);
+          return;
+        }
+      }
+
+      // Standard native OS layout capture (allow AltGr chords cleanly)
+      if (e.metaKey || ((e.ctrlKey || e.altKey) && !isAltGraph)) return;
+
       if (e.key === ' ' || e.key.length === 1) {
         e.preventDefault();
         processCharacter(e.key);
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      heldScancodesRef.current.delete(e.code);
+    };
+
+    const handleWindowBlur = () => {
+      heldScancodesRef.current.clear();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, isFinished, tutorialOpen, processCharacter]);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [
+    activeTab,
+    isFinished,
+    tutorialOpen,
+    settings.emulateLayout,
+    settings.layoutVariant,
+    processCharacter,
+  ]);
 
   const markTutorialDone = useCallback(() => {
     try {
@@ -430,8 +633,14 @@ export default function App() {
       : null;
 
   const trainingChars = useMemo(
-    () => getTrainingChars(progress.level, progress.inARow, settings.consecutiveTarget),
-    [progress.level, progress.inARow, settings.consecutiveTarget]
+    () =>
+      getTrainingChars(
+        progress.level,
+        progress.inARow,
+        settings.consecutiveTarget,
+        settings.layoutVariant
+      ),
+    [progress.level, progress.inARow, settings.consecutiveTarget, settings.layoutVariant]
   );
 
   // Progress bar: timed test shows time progress; Keyzen Zen shows current level mastery %
@@ -468,13 +677,13 @@ export default function App() {
 
   const handlePracticeWeakest = useCallback(() => {
     if (!weakestCharInRound) return;
-    const idx = KEYZEN_CHARS.indexOf(weakestCharInRound);
+    const idx = getProgressionChars(settings.layoutVariant).indexOf(weakestCharInRound);
     if (idx >= 1) {
       handleJumpToLevel(idx);
     } else {
       resetRound();
     }
-  }, [weakestCharInRound, handleJumpToLevel, resetRound]);
+  }, [weakestCharInRound, settings.layoutVariant, handleJumpToLevel, resetRound]);
 
   return (
     <div className="min-h-screen bg-[#0e1015] text-slate-100 flex flex-col">
@@ -584,39 +793,89 @@ export default function App() {
         {activeTab === 'trainer' && (
           <div className="mx-auto w-full max-w-[920px] space-y-7">
             {/* Flat Workspace Toolbar with Crisp Bordered Interactive Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div
-                role="group"
-                aria-label="Practice mode"
-                data-tutorial-target="practice-mode"
-                className="inline-flex items-center gap-0.5 rounded-md border border-white/10 p-0.5"
-              >
-                {(
-                  [
-                    { id: 'drills', label: 'Drills' },
-                    { id: 'words', label: 'Words' },
-                    { id: 'speedtest', label: 'Speed Test' },
-                  ] as { id: PracticeMode; label: string }[]
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      handleUpdateSettings({ mode: m.id });
+            <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Practice mode"
+                  data-tutorial-target="practice-mode"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-white/10 p-0.5"
+                >
+                  {(
+                    [
+                      { id: 'drills', label: 'Drills' },
+                      { id: 'words', label: 'Words' },
+                      { id: 'speedtest', label: 'Speed Test' },
+                    ] as { id: PracticeMode; label: string }[]
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        handleUpdateSettings({ mode: m.id });
+                        focusTypingStage();
+                      }}
+                      className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        settings.mode === m.id
+                          ? 'bg-sky-500 text-slate-950 font-semibold'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  data-testid="layout-select"
+                  aria-label="Keyboard layout"
+                  value={settings.layoutVariant}
+                  onChange={(e) => {
+                    if (isValidLayoutVariant(e.target.value)) {
+                      handleUpdateSettings({ layoutVariant: e.target.value });
                       focusTypingStage();
-                    }}
-                    className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap cursor-pointer ${
-                      settings.mode === m.id
-                        ? 'bg-sky-500 text-slate-950 font-semibold'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+                    }
+                  }}
+                  className="rounded-md border border-white/10 bg-[#0e1015] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 focus:outline-none focus:ring-1 focus:ring-sky-400 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {LAYOUT_GROUPS.map((group) => (
+                    <optgroup key={group} label={group} className="bg-[#0e1015] text-slate-400">
+                      {LAYOUT_ORDER.map((id) => LAYOUT_REGISTRY[id])
+                        .filter((def) => def.group === group)
+                        .map((def) => (
+                          <option key={def.id} value={def.id} className="bg-[#0e1015] text-slate-100">
+                            {def.shortName}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  data-testid="toggle-emulate-btn"
+                  aria-pressed={settings.emulateLayout}
+                  onClick={() => {
+                    handleUpdateSettings({ emulateLayout: !settings.emulateLayout });
+                    focusTypingStage();
+                  }}
+                  title={
+                    settings.emulateLayout
+                      ? 'Physical Key Emulation is ON: hardware scancodes map to the selected layout'
+                      : 'Enable Physical Key Emulation to type the selected layout from a QWERTY keyboard'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    settings.emulateLayout
+                      ? 'border-sky-400/40 bg-sky-500/10 text-sky-300 hover:border-sky-400/60'
+                      : 'border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200'
+                  }`}
+                >
+                  <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Emulate</span>
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <div
                   data-tutorial-target="speed-timer-controls"
                   className="flex flex-wrap items-center gap-2.5"

@@ -1,5 +1,6 @@
 import React from 'react';
-import { KEYZEN_CHARS, type KeyzenProgressState, type KeyzenSettings } from '../engine/keyzen';
+import type { KeyzenProgressState, KeyzenSettings } from '../engine/keyzen';
+import { getLayoutDefinition, getProgressionChars } from '../engine/layouts';
 
 interface KeyzenProgressionStripProps {
   progress: KeyzenProgressState;
@@ -12,9 +13,11 @@ export const KeyzenProgressionStrip: React.FC<KeyzenProgressionStripProps> = ({
   settings,
   onSelectLevel,
 }) => {
+  const chars = getProgressionChars(settings.layoutVariant);
+  const layoutDef = getLayoutDefinition(settings.layoutVariant);
   const activeTrainingChars = new Set<string>();
-  for (let i = 0; i <= progress.level; i++) {
-    const ch = KEYZEN_CHARS[i];
+  for (let i = 0; i <= progress.level && i < chars.length; i++) {
+    const ch = chars[i];
     if ((progress.inARow[ch] ?? 0) < settings.consecutiveTarget) {
       activeTrainingChars.add(ch);
     }
@@ -27,7 +30,7 @@ export const KeyzenProgressionStrip: React.FC<KeyzenProgressionStripProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <span className="text-xs text-slate-400">
-          Progression · Level {progress.level}/{KEYZEN_CHARS.length - 1}
+          {layoutDef.shortName} Progression · Level {progress.level}/{chars.length - 1}
         </span>
         <span className="text-xs text-slate-600">
           Click any key to jump level · Goal {settings.consecutiveTarget}
@@ -39,7 +42,7 @@ export const KeyzenProgressionStrip: React.FC<KeyzenProgressionStripProps> = ({
         role="group"
         aria-label="Character progression levels"
       >
-        {KEYZEN_CHARS.split('').map((ch, idx) => {
+        {chars.split('').map((ch, idx) => {
           const isUnlocked = idx <= progress.level;
           const isTraining = isUnlocked && activeTrainingChars.has(ch);
           const streak = progress.inARow[ch] ?? 0;

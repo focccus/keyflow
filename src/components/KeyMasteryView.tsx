@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowUpDown, RotateCcw, Target, X } from 'lucide-react';
 import {
-  KEYZEN_CHARS,
   computeKeyAccuracy,
   computeKeyAvgMs,
   computeKeyWpm,
@@ -10,6 +9,7 @@ import {
   type KeyzenProgressState,
   type KeyzenSettings,
 } from '../engine/keyzen';
+import { getLayoutDefinition, getProgressionChars } from '../engine/layouts';
 import { KeyboardView } from './KeyboardView';
 import { KeyTrendChart } from './KeyTrendChart';
 import { BestWpmChart } from './BestWpmChart';
@@ -66,8 +66,17 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
     }
   };
 
+  const chars = useMemo(
+    () => getProgressionChars(settings.layoutVariant),
+    [settings.layoutVariant]
+  );
+  const layoutDef = useMemo(
+    () => getLayoutDefinition(settings.layoutVariant),
+    [settings.layoutVariant]
+  );
+
   const selectedIndex =
-    selectedChar !== null ? KEYZEN_CHARS.indexOf(selectedChar) : -1;
+    selectedChar !== null ? chars.indexOf(selectedChar) : -1;
   const selectedStats: KeyStats | null =
     selectedChar !== null
       ? progress.keyStats[selectedChar] ?? {
@@ -88,8 +97,8 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
     let totalHits = 0;
     let totalMisses = 0;
 
-    for (let i = 0; i < KEYZEN_CHARS.length; i++) {
-      const ch = KEYZEN_CHARS[i];
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
       const streak = progress.inARow[ch] ?? 0;
       const st = progress.keyStats[ch];
       if (i <= progress.level && streak >= settings.consecutiveTarget) {
@@ -108,10 +117,10 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
         : 100;
 
     return { masteredCount, practicedCount, overallAcc };
-  }, [progress, settings.consecutiveTarget]);
+  }, [chars, progress, settings.consecutiveTarget]);
 
   const rows = useMemo(() => {
-    const items = KEYZEN_CHARS.split('').map((ch, index) => {
+    const items = chars.split('').map((ch, index) => {
       const stats = progress.keyStats[ch] ?? {
         char: ch,
         hits: 0,
@@ -162,7 +171,7 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
     });
 
     return filtered;
-  }, [progress, settings.consecutiveTarget, filter, sortBy]);
+  }, [chars, progress, settings.consecutiveTarget, filter, sortBy]);
 
   return (
     <div className="mx-auto w-full max-w-[920px] space-y-8">
@@ -173,7 +182,9 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
           className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.06] pb-4"
         >
           <div className="min-w-0">
-            <h1 className="text-xl font-bold text-slate-100">Per-Key Progress &amp; Speed</h1>
+            <h1 className="text-xl font-bold text-slate-100">
+              {layoutDef.name} · Per-Key Progress &amp; Speed
+            </h1>
             <nav
               aria-label="Key mastery subcategories"
               className="mt-2.5 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm"
@@ -182,7 +193,7 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
                 [
                   {
                     id: 'level',
-                    label: `Level ${progress.level} of ${KEYZEN_CHARS.length - 1}`,
+                    label: `Level ${progress.level} of ${chars.length - 1}`,
                     activeClass: 'border-sky-400 text-sky-300',
                   },
                   {

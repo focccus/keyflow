@@ -1,6 +1,7 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { KeyHitOutcome, KeyzenSettings } from '../engine/keyzen';
+import { getLayoutDefinition } from '../engine/layouts';
 
 export interface CharEvaluation {
   status: 'pending' | KeyHitOutcome;
@@ -123,10 +124,12 @@ export const TypingStage: React.FC<TypingStageProps> = ({
           {levelUpBanner ? (
             <span className="text-emerald-400 font-medium">{levelUpBanner}</span>
           ) : settings.mode === 'speedtest' ? (
-            <span>Speed Test</span>
+            <span>
+              {getLayoutDefinition(settings.layoutVariant).shortName} · Speed Test
+            </span>
           ) : (
             <span>
-              Level {level} · Drilling{' '}
+              {getLayoutDefinition(settings.layoutVariant).shortName} · Level {level} · Drilling{' '}
               <strong className="text-amber-300 font-mono-typing font-semibold">
                 {trainingChars.length > 0
                   ? trainingChars.map((c) => (c === ' ' ? '⎵' : c)).join(' ')

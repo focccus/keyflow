@@ -1,5 +1,11 @@
 import React from 'react';
-import type { KeyzenSettings, LayoutVariant, PracticeMode } from '../engine/keyzen';
+import type { KeyzenSettings, PracticeMode } from '../engine/keyzen';
+import {
+  LAYOUT_GROUPS,
+  LAYOUT_ORDER,
+  LAYOUT_REGISTRY,
+  getLayoutDefinition,
+} from '../engine/layouts';
 
 interface SettingsViewProps {
   settings: KeyzenSettings;
@@ -140,7 +146,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {(
               [
                 { id: 'drills', label: 'Adaptive Drills' },
-                { id: 'words', label: 'Unlocked Colemak Words' },
+                { id: 'words', label: 'Unlocked Words (Auto EN/DE)' },
                 { id: 'speedtest', label: 'Speed Test Stream' },
               ] as { id: PracticeMode; label: string }[]
             ).map((m) => (
@@ -213,36 +219,82 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Keyboard &amp; Guidance
         </h2>
 
-        <div>
-          <div className="text-sm font-medium text-slate-200 mb-2">Colemak Layout Variant</div>
-          <div className="inline-flex items-center gap-0.5 rounded-md border border-white/10 p-0.5 text-xs">
-            {(
-              [
-                { id: 'colemak', label: 'Colemak Standard' },
-                { id: 'colemak-dh', label: 'Colemak Mod-DH' },
-              ] as { id: LayoutVariant; label: string }[]
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => onUpdateSettings({ layoutVariant: v.id })}
-                className={`rounded px-3 py-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                  settings.layoutVariant === v.id
-                    ? 'bg-sky-500 text-slate-950 font-semibold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
+        <div className="space-y-4">
+          <div>
+            <div className="text-sm font-medium text-slate-200">Keyboard Layout</div>
+            <p className="mt-1 text-xs text-slate-400">
+              {getLayoutDefinition(settings.layoutVariant).description}
+            </p>
           </div>
+
+          <div className="space-y-3">
+            {LAYOUT_GROUPS.map((groupName) => {
+              const groupLayouts = LAYOUT_ORDER.map((id) => LAYOUT_REGISTRY[id]).filter(
+                (def) => def.group === groupName
+              );
+              return (
+                <div key={groupName} className="space-y-1.5">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                    {groupName}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {groupLayouts.map((v) => {
+                      const isActive = settings.layoutVariant === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => onUpdateSettings({ layoutVariant: v.id })}
+                          className={`rounded-md border px-3 py-1.5 text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                            isActive
+                              ? 'border-sky-400/50 bg-sky-500 text-slate-950 font-semibold'
+                              : 'border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          {v.name}
+                          {v.formFactor === 'iso' ? ' · ISO' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium text-slate-200">Physical Key Emulation</div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Translate hardware scancodes from your physical keyboard into the selected layout (including Shift and AltGr / Mod3 chords).
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.emulateLayout}
+            aria-label="Physical Key Emulation"
+            onClick={() => onUpdateSettings({ emulateLayout: !settings.emulateLayout })}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+              settings.emulateLayout
+                ? 'border-sky-400/50 bg-sky-500'
+                : 'border-white/15 bg-white/[0.06]'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                settings.emulateLayout ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
         </div>
 
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-sm font-medium text-slate-200">On-Screen Keyboard</div>
             <p className="text-xs text-slate-500">
-              Display the interactive Colemak keyboard beneath the typing line.
+              Display the interactive keyboard beneath the typing line.
             </p>
           </div>
           <button
@@ -269,7 +321,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div>
             <div className="text-sm font-medium text-slate-200">Translucent Finger Guidance</div>
             <p className="text-xs text-slate-500">
-              Show animated hands hovering over Colemak home keys and reaching for each target.
+              Show animated hands hovering over home keys and reaching for each target.
             </p>
           </div>
           <button

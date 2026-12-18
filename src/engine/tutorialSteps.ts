@@ -125,7 +125,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     placement: 'top',
     title: 'Keyboard & Guidance',
     summary:
-      'Switch between Colemak and Colemak Mod-DH, or toggle the keyboard, finger animations, and key sounds.',
+      'Choose from 9 keyboard layouts (Colemak, QWERTZ, Dvorak, Graphite, Neo2, and more), toggle Physical Key Emulation, or configure guidance.',
   },
 ];
 
