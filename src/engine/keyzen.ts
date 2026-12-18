@@ -500,6 +500,47 @@ export function applyKeystroke(
   };
 }
 
+export interface TypingStepResolution {
+  isOptionalNewlineSpace: boolean;
+  effectiveExpectedChar: string;
+  advanceCursor: boolean;
+  wrappedLine: boolean;
+  nextAwaitingOptionalNewlineSpace: boolean;
+}
+
+export function resolveTypingStep(
+  activeLine: string,
+  cursorPos: number,
+  typedChar: string,
+  awaitingOptionalNewlineSpace: boolean
+): TypingStepResolution {
+  const expectedChar = activeLine[cursorPos] ?? '';
+  const isOptionalNewlineSpace =
+    awaitingOptionalNewlineSpace &&
+    cursorPos === 0 &&
+    typedChar === ' ' &&
+    expectedChar !== ' ';
+
+  if (isOptionalNewlineSpace) {
+    return {
+      isOptionalNewlineSpace: true,
+      effectiveExpectedChar: ' ',
+      advanceCursor: false,
+      wrappedLine: false,
+      nextAwaitingOptionalNewlineSpace: false,
+    };
+  }
+
+  const wrappedLine = cursorPos + 1 >= activeLine.length;
+  return {
+    isOptionalNewlineSpace: false,
+    effectiveExpectedChar: expectedChar,
+    advanceCursor: true,
+    wrappedLine,
+    nextAwaitingOptionalNewlineSpace: wrappedLine,
+  };
+}
+
 export function computeKeyWpm(stats: KeyStats): number {
   if (stats.latencySamples === 0 || stats.totalLatencyMs <= 0) return 0;
   const avgMs = stats.totalLatencyMs / stats.latencySamples;

@@ -1,5 +1,13 @@
-import React from 'react';
+import React, { useId } from 'react';
 import type { FingerId, KeyDefinition } from '../engine/keyboardLayout';
+import {
+  buildActiveFingerFillPath,
+  buildActiveFingerRimPath,
+  buildHandCreasePaths,
+  buildUnifiedHandPath,
+  solveAllHandPoses,
+  type FingerPose,
+} from '../engine/handGeometry';
 
 interface AnimatedHandsProps {
   primaryKey: KeyDefinition | null;
@@ -10,75 +18,7 @@ interface AnimatedHandsProps {
   isErrorFlash: boolean;
 }
 
-interface FingerRestSpec {
-  id: FingerId;
-  hand: 'L' | 'R';
-  rx: number;
-  ry: number;
-  kx: number;
-  ky: number;
-  width: number;
-}
-
-const FINGER_SPECS: Record<FingerId, FingerRestSpec> = {
-  LP: { id: 'LP', hand: 'L', rx: 225, ry: 250, kx: 242, ky: 432, width: 42 },
-  LR: { id: 'LR', hand: 'L', rx: 325, ry: 250, kx: 322, ky: 416, width: 46 },
-  LM: { id: 'LM', hand: 'L', rx: 425, ry: 250, kx: 408, ky: 408, width: 48 },
-  LI: { id: 'LI', hand: 'L', rx: 525, ry: 250, kx: 492, ky: 418, width: 48 },
-  LT: { id: 'LT', hand: 'L', rx: 605, ry: 446, kx: 515, ky: 522, width: 52 },
-
-  RT: { id: 'RT', hand: 'R', rx: 855, ry: 446, kx: 965, ky: 522, width: 52 },
-  RI: { id: 'RI', hand: 'R', rx: 825, ry: 250, kx: 970, ky: 418, width: 48 },
-  RM: { id: 'RM', hand: 'R', rx: 925, ry: 250, kx: 1055, ky: 408, width: 48 },
-  RR: { id: 'RR', hand: 'R', rx: 1025, ry: 250, kx: 1140, ky: 416, width: 46 },
-  RP: { id: 'RP', hand: 'R', rx: 1125, ry: 250, kx: 1220, ky: 432, width: 42 },
-};
-
-function buildSmoothFingerPath(spec: FingerRestSpec, dx: number, dy: number): string {
-  const tx = spec.rx + dx;
-  const ty = spec.ry + dy;
-  const bx = spec.kx + dx * 0.18;
-  const by = spec.ky + dy * 0.18;
-
-  const angle = Math.atan2(ty - by, tx - bx);
-  const nx = -Math.sin(angle);
-  const ny = Math.cos(angle);
-
-  const rTip = spec.width * 0.42;
-  const rMid = spec.width * 0.46;
-  const rBase = spec.width * 0.54;
-
-  const mx = (bx + tx) * 0.5;
-  const my = (by + ty) * 0.5;
-
-  const p1x = bx + nx * rBase;
-  const p1y = by + ny * rBase;
-  const m1x = mx + nx * rMid;
-  const m1y = my + ny * rMid;
-  const p2x = tx + nx * rTip;
-  const p2y = ty + ny * rTip;
-
-  const p3x = tx - nx * rTip;
-  const p3y = ty - ny * rTip;
-  const m2x = mx - nx * rMid;
-  const m2y = my - ny * rMid;
-  const p4x = bx - nx * rBase;
-  const p4y = by - ny * rBase;
-
-  const tipLeadX = tx + Math.cos(angle) * (rTip * 1.3);
-  const tipLeadY = ty + Math.sin(angle) * (rTip * 1.3);
-  const baseLeadX = bx - Math.cos(angle) * (rBase * 0.55);
-  const baseLeadY = by - Math.sin(angle) * (rBase * 0.55);
-
-  return [
-    `M ${p1x.toFixed(1)} ${p1y.toFixed(1)}`,
-    `Q ${m1x.toFixed(1)} ${m1y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`,
-    `Q ${tipLeadX.toFixed(1)} ${tipLeadY.toFixed(1)} ${p3x.toFixed(1)} ${p3y.toFixed(1)}`,
-    `Q ${m2x.toFixed(1)} ${m2y.toFixed(1)} ${p4x.toFixed(1)} ${p4y.toFixed(1)}`,
-    `Q ${baseLeadX.toFixed(1)} ${baseLeadY.toFixed(1)} ${p1x.toFixed(1)} ${p1y.toFixed(1)}`,
-    `Z`,
-  ].join(' ');
-}
+const ALL_FINGERS: FingerId[] = ['LP', 'LR', 'LM', 'LI', 'LT', 'RT', 'RI', 'RM', 'RR', 'RP'];
 
 export const AnimatedHands: React.FC<AnimatedHandsProps> = ({
   primaryKey,
@@ -88,51 +28,241 @@ export const AnimatedHands: React.FC<AnimatedHandsProps> = ({
   isPressing,
   isErrorFlash,
 }) => {
-  const getFingerState = (fid: FingerId) => {
-    const isPrimary = activeFinger === fid && primaryKey !== null;
-    const isShift = shiftFinger === fid && shiftKey !== null;
-    const target = isPrimary ? primaryKey : isShift ? shiftKey : null;
-    const spec = FINGER_SPECS[fid];
+  const uid = useId().replace(/:/g, '');
 
-    let dx = 0;
-    let dy = 0;
-    if (target) {
-      dx = target.cx * 100 - spec.rx;
-      dy = target.cy * 100 - spec.ry;
-      if (isPressing) {
-        dy += 6;
-      }
-    }
+  const { poses, left, right } = solveAllHandPoses(
+    primaryKey,
+    shiftKey,
+    activeFinger,
+    shiftFinger,
+    isPressing
+  );
 
-    return {
-      isActive: isPrimary || isShift,
-      dx,
-      dy,
-      tx: spec.rx + dx,
-      ty: spec.ry + dy,
-    };
+  const leftHandPath = buildUnifiedHandPath(
+    'L',
+    poses,
+    left.palmShiftX,
+    left.palmShiftY,
+    left.palmTiltRad
+  );
+  const rightHandPath = buildUnifiedHandPath(
+    'R',
+    poses,
+    right.palmShiftX,
+    right.palmShiftY,
+    right.palmTiltRad
+  );
+
+  const pathTransition = 'd 140ms cubic-bezier(0.22, 1, 0.36, 1)';
+
+  const renderSoftSculpting = (pose: FingerPose) => {
+    const isThumb = pose.spec.indexInHand === 4;
+    const ridgeEnd: PointTuple = [
+      pose.kx + (pose.tx - pose.kx) * 0.86,
+      pose.ky + (pose.ty - pose.ky) * 0.86,
+    ];
+    const ridgeStart: PointTuple = [
+      pose.kx + pose.ux * (isThumb ? 12 : 4),
+      pose.ky + pose.uy * (isThumb ? 12 : 4),
+    ];
+
+    const tipGlowCx = pose.tx + pose.ux * (pose.rTip * 0.12);
+    const tipGlowCy = pose.ty + pose.uy * (pose.rTip * 0.12);
+    const angleDeg = (Math.atan2(pose.uy, pose.ux) * 180) / Math.PI + 90;
+
+    return (
+      <g key={`sculpt-${pose.spec.id}`}>
+        {/* Soft cylindrical dorsal highlight along finger center */}
+        <line
+          x1={ridgeStart[0].toFixed(1)}
+          y1={ridgeStart[1].toFixed(1)}
+          x2={ridgeEnd[0].toFixed(1)}
+          y2={ridgeEnd[1].toFixed(1)}
+          stroke={
+            pose.isActive
+              ? isErrorFlash
+                ? 'rgba(254, 205, 211, 0.22)'
+                : 'rgba(254, 243, 199, 0.28)'
+              : 'rgba(244, 248, 255, 0.16)'
+          }
+          strokeWidth={(pose.rMid * 0.72).toFixed(1)}
+          strokeLinecap="round"
+          filter={`url(#${uid}-softRidge)`}
+        />
+
+        {/* Soft translucent fingertip pad sheen (zero outline stroke) */}
+        <ellipse
+          cx={tipGlowCx}
+          cy={tipGlowCy}
+          rx={pose.rTip * 0.50}
+          ry={pose.rTip * 0.68}
+          transform={`rotate(${angleDeg.toFixed(1)} ${tipGlowCx.toFixed(1)} ${tipGlowCy.toFixed(1)})`}
+          fill={
+            pose.isActive
+              ? isErrorFlash
+                ? 'rgba(254, 226, 226, 0.22)'
+                : 'rgba(254, 249, 195, 0.24)'
+              : 'rgba(244, 248, 255, 0.11)'
+          }
+          style={{ transition: 'all 140ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        />
+      </g>
+    );
   };
 
-  const leftPrimary =
-    activeFinger && activeFinger.startsWith('L') && primaryKey
-      ? getFingerState(activeFinger)
-      : shiftFinger && shiftFinger.startsWith('L') && shiftKey
-      ? getFingerState(shiftFinger)
-      : null;
+  const renderHand = (
+    hand: 'L' | 'R',
+    handPath: string,
+    shiftX: number,
+    shiftY: number,
+    tiltRad: number
+  ) => {
+    const clipId = `${uid}-clip-${hand}`;
+    const maskId = `${uid}-wristFade-${hand}`;
+    const maskGradId = `${uid}-wristFadeGrad-${hand}`;
+    const wristFadeEnd = Math.min(608, Math.max(572, 592 + shiftY * 0.35));
+    const wristFadeStart = wristFadeEnd - 64;
+    const fadeTop = -120;
+    const fadeSpan = Math.max(1, wristFadeEnd - fadeTop);
+    const fadeStartPct = Math.max(0, Math.min(98, ((wristFadeStart - fadeTop) / fadeSpan) * 100));
+    const fadeMidPct = fadeStartPct + (100 - fadeStartPct) * 0.58;
+    const handPoses = ALL_FINGERS.map((f) => poses[f]).filter((p) => p.spec.hand === hand);
+    const activeHandPoses = handPoses.filter((p) => p.isActive);
+    const creases = buildHandCreasePaths(hand, poses, shiftX, shiftY, tiltRad);
 
-  const rightPrimary =
-    activeFinger && activeFinger.startsWith('R') && primaryKey
-      ? getFingerState(activeFinger)
-      : shiftFinger && shiftFinger.startsWith('R') && shiftKey
-      ? getFingerState(shiftFinger)
-      : null;
+    return (
+      <g key={hand} mask={`url(#${maskId})`}>
+        <defs>
+          <clipPath id={clipId}>
+            <path d={handPath} style={{ transition: pathTransition }} />
+          </clipPath>
 
-  const leftPalmShiftX = leftPrimary ? leftPrimary.dx * 0.1 : 0;
-  const leftPalmShiftY = leftPrimary ? leftPrimary.dy * 0.12 : 0;
-  const rightPalmShiftX = rightPrimary ? rightPrimary.dx * 0.1 : 0;
-  const rightPalmShiftY = rightPrimary ? rightPrimary.dy * 0.12 : 0;
+          <linearGradient
+            id={maskGradId}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            y1={fadeTop}
+            x2="0"
+            y2={wristFadeEnd}
+          >
+            <stop offset="0%" stopColor="white" stopOpacity="1" />
+            <stop offset={`${fadeStartPct.toFixed(1)}%`} stopColor="white" stopOpacity="1" />
+            <stop offset={`${fadeMidPct.toFixed(1)}%`} stopColor="white" stopOpacity="0.42" />
+            <stop offset="100%" stopColor="white" stopOpacity="0" />
+          </linearGradient>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="-100" y="-120" width="1700" height="820">
+            <rect
+              x="-100"
+              y="-120"
+              width="1700"
+              height="820"
+              fill={`url(#${maskGradId})`}
+            />
+          </mask>
+        </defs>
 
-  const fingerOrder: FingerId[] = ['LP', 'LR', 'LM', 'LI', 'LT', 'RT', 'RI', 'RM', 'RR', 'RP'];
+        {/* Soft volumetric frosted hand silhouette */}
+        <path
+          d={handPath}
+          fill={`url(#${uid}-handFrost)`}
+          style={{ transition: pathTransition }}
+        />
+
+        {/* Interior soft 3D sculpting, edge bevel shadow, and active finger glow clipped inside hand */}
+        <g clipPath={`url(#${clipId})`}>
+          {/* Soft ambient edge shading inside contour for 3D depth without harsh outlines */}
+          <path
+            d={handPath}
+            fill="none"
+            stroke="rgba(116, 138, 196, 0.34)"
+            strokeWidth="7"
+            strokeLinejoin="round"
+            filter={`url(#${uid}-innerShade)`}
+            style={{ transition: pathTransition }}
+          />
+
+          {/* Active finger warm amber/rose inner illumination */}
+          {activeHandPoses.map((pose) => {
+            const gradId = `${uid}-activeGrad-${pose.spec.id}`;
+            const fillPath = buildActiveFingerFillPath(pose);
+            const rimPath = buildActiveFingerRimPath(pose);
+            const baseRgb = isErrorFlash ? '244, 63, 94' : '245, 158, 11';
+            const tipRgb = isErrorFlash ? '253, 164, 175' : '251, 191, 36';
+
+            return (
+              <g key={pose.spec.id} filter={`url(#${uid}-activeGlow)`}>
+                <defs>
+                  <linearGradient
+                    id={gradId}
+                    gradientUnits="userSpaceOnUse"
+                    x1={pose.tx}
+                    y1={pose.ty}
+                    x2={pose.kx - pose.ux * 26}
+                    y2={pose.ky - pose.uy * 26}
+                  >
+                    <stop offset="0%" stopColor={`rgb(${tipRgb})`} stopOpacity="0.82" />
+                    <stop offset="56%" stopColor={`rgb(${baseRgb})`} stopOpacity="0.46" />
+                    <stop offset="100%" stopColor={`rgb(${baseRgb})`} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+
+                <path
+                  d={fillPath}
+                  fill={`url(#${gradId})`}
+                  style={{ transition: pathTransition }}
+                />
+                <path
+                  d={rimPath}
+                  fill="none"
+                  stroke={`rgba(${tipRgb}, 0.38)`}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  style={{ transition: pathTransition }}
+                />
+              </g>
+            );
+          })}
+
+          {handPoses.map(renderSoftSculpting)}
+
+          {/* Ultra-subtle anatomical joint & palmar depth hints matching 3D frosted reference */}
+          {creases.fingerCreases.map((d, idx) => (
+            <path
+              key={`fc-${hand}-${idx}`}
+              d={d}
+              fill="none"
+              stroke="rgba(128, 148, 208, 0.14)"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              style={{ transition: pathTransition }}
+            />
+          ))}
+          {creases.palmCreases.map((d, idx) => (
+            <path
+              key={`pc-${hand}-${idx}`}
+              d={d}
+              fill="none"
+              stroke="rgba(120, 142, 204, 0.12)"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              style={{ transition: pathTransition }}
+            />
+          ))}
+        </g>
+
+        {/* Ultra-soft frosted rim (no cartoon border) */}
+        <path
+          d={handPath}
+          fill="none"
+          stroke="rgba(228, 238, 255, 0.14)"
+          strokeWidth="1"
+          strokeLinejoin="round"
+          style={{ transition: pathTransition }}
+        />
+      </g>
+    );
+  };
 
   return (
     <svg
@@ -142,32 +272,23 @@ export const AnimatedHands: React.FC<AnimatedHandsProps> = ({
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="handFrost" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#d7e5ff" stopOpacity="0.44" />
-          <stop offset="65%" stopColor="#9ab2e6" stopOpacity="0.32" />
-          <stop offset="100%" stopColor="#657db3" stopOpacity="0.18" />
+        {/* Frosted cool periwinkle-white 3D translucent gradient */}
+        <linearGradient id={`${uid}-handFrost`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#eff4ff" stopOpacity="0.62" />
+          <stop offset="48%" stopColor="#c5d5fb" stopOpacity="0.50" />
+          <stop offset="100%" stopColor="#92a7df" stopOpacity="0.39" />
         </linearGradient>
 
-        <linearGradient id="fingerFrost" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#e6efff" stopOpacity="0.54" />
-          <stop offset="55%" stopColor="#a7bef0" stopOpacity="0.36" />
-          <stop offset="100%" stopColor="#7289bd" stopOpacity="0.2" />
-        </linearGradient>
+        <filter id={`${uid}-innerShade`} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="4.5" />
+        </filter>
 
-        <linearGradient id="fingerActive" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fcd34d" stopOpacity="0.9" />
-          <stop offset="45%" stopColor="#f59e0b" stopOpacity="0.68" />
-          <stop offset="100%" stopColor="#d97706" stopOpacity="0.22" />
-        </linearGradient>
+        <filter id={`${uid}-softRidge`} x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="5.5" />
+        </filter>
 
-        <linearGradient id="fingerError" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fda4af" stopOpacity="0.9" />
-          <stop offset="55%" stopColor="#e11d48" stopOpacity="0.58" />
-          <stop offset="100%" stopColor="#be123c" stopOpacity="0.2" />
-        </linearGradient>
-
-        <filter id="amberGlow" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="8" result="blur" />
+        <filter id={`${uid}-activeGlow`} x="-35%" y="-35%" width="170%" height="170%">
+          <feGaussianBlur stdDeviation="7" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
@@ -175,85 +296,10 @@ export const AnimatedHands: React.FC<AnimatedHandsProps> = ({
         </filter>
       </defs>
 
-      {/* Left Palm & Wrist Silhouette */}
-      <g
-        style={{
-          transform: `translate3d(${leftPalmShiftX.toFixed(1)}px, ${leftPalmShiftY.toFixed(1)}px, 0)`,
-          transition: 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-      >
-        <path
-          d="M 216 426 C 228 386, 488 384, 514 422 C 538 460, 540 520, 516 566 L 238 566 C 212 522, 206 462, 216 426 Z"
-          fill="url(#handFrost)"
-          stroke="rgba(226, 238, 255, 0.28)"
-          strokeWidth="1.75"
-        />
-      </g>
-
-      {/* Right Palm & Wrist Silhouette */}
-      <g
-        style={{
-          transform: `translate3d(${rightPalmShiftX.toFixed(1)}px, ${rightPalmShiftY.toFixed(1)}px, 0)`,
-          transition: 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-      >
-        <path
-          d="M 950 422 C 976 384, 1236 386, 1248 426 C 1258 462, 1252 522, 1226 566 L 948 566 C 924 520, 926 460, 950 422 Z"
-          fill="url(#handFrost)"
-          stroke="rgba(226, 238, 255, 0.28)"
-          strokeWidth="1.75"
-        />
-      </g>
-
-      {/* Articulated Fingers */}
-      {fingerOrder.map((fid) => {
-        const spec = FINGER_SPECS[fid];
-        const fState = getFingerState(fid);
-        const path = buildSmoothFingerPath(spec, fState.dx, fState.dy);
-
-        const fillUrl =
-          fState.isActive && isErrorFlash
-            ? 'url(#fingerError)'
-            : fState.isActive
-            ? 'url(#fingerActive)'
-            : 'url(#fingerFrost)';
-
-        const strokeCol =
-          fState.isActive && isErrorFlash
-            ? 'rgba(253, 164, 175, 0.85)'
-            : fState.isActive
-            ? 'rgba(253, 224, 71, 0.85)'
-            : 'rgba(226, 238, 255, 0.28)';
-
-        return (
-          <g
-            key={fid}
-            filter={fState.isActive ? 'url(#amberGlow)' : undefined}
-            style={{
-              transition: 'all 135ms cubic-bezier(0.16, 1, 0.3, 1)',
-            }}
-          >
-            <path
-              d={path}
-              fill={fillUrl}
-              stroke={strokeCol}
-              strokeWidth={fState.isActive ? '2.2' : '1.5'}
-            />
-            <circle
-              cx={fState.tx}
-              cy={fState.ty}
-              r={fState.isActive ? 13 : 9}
-              fill={
-                fState.isActive && isErrorFlash
-                  ? 'rgba(251, 113, 133, 0.42)'
-                  : fState.isActive
-                  ? 'rgba(254, 240, 138, 0.45)'
-                  : 'rgba(226, 238, 255, 0.16)'
-              }
-            />
-          </g>
-        );
-      })}
+      {renderHand('L', leftHandPath, left.palmShiftX, left.palmShiftY, left.palmTiltRad)}
+      {renderHand('R', rightHandPath, right.palmShiftX, right.palmShiftY, right.palmTiltRad)}
     </svg>
   );
 };
+
+type PointTuple = [number, number];

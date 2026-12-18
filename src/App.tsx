@@ -9,6 +9,7 @@ import {
   createInitialProgressState,
   generatePracticeLine,
   getTrainingChars,
+  resolveTypingStep,
   setProgressLevel,
   type KeyzenProgressState,
   type KeyzenSettings,
@@ -107,6 +108,7 @@ export default function App() {
   const [previousLine, setPreviousLine] = useState<PreviousTypedLine | null>(null);
   const [cursorPos, setCursorPos] = useState(0);
   const [evaluations, setEvaluations] = useState<CharEvaluation[]>([]);
+  const [awaitingOptionalNewlineSpace, setAwaitingOptionalNewlineSpace] = useState(false);
 
   const [sessionStartMs, setSessionStartMs] = useState<number | null>(null);
   const [lastKeystrokeMs, setLastKeystrokeMs] = useState<number | null>(null);
@@ -155,6 +157,7 @@ export default function App() {
       setPreviousLine(null);
       setCursorPos(0);
       setEvaluations(freshLines[0].split('').map(() => ({ status: 'pending' })));
+      setAwaitingOptionalNewlineSpace(false);
       setSessionStartMs(null);
       setLastKeystrokeMs(null);
       setElapsedMs(0);
@@ -269,7 +272,14 @@ export default function App() {
       const latencyMs = lastKeystrokeMs !== null ? now - lastKeystrokeMs : null;
       setLastKeystrokeMs(now);
 
-      const expectedChar = activeLine[cursorPos];
+      const step = resolveTypingStep(
+        activeLine,
+        cursorPos,
+        typedChar,
+        awaitingOptionalNewlineSpace
+      );
+
+      const expectedChar = step.effectiveExpectedChar;
       const result = applyKeystroke(
         progress,
         expectedChar,
@@ -282,6 +292,7 @@ export default function App() {
       setProgress(result.nextState);
       setLastPressedChar(typedChar);
       setLastOutcome(result.outcome);
+      setAwaitingOptionalNewlineSpace(step.nextAwaitingOptionalNewlineSpace);
 
       if (pressTimeoutRef.current) window.clearTimeout(pressTimeoutRef.current);
       pressTimeoutRef.current = window.setTimeout(() => {
@@ -309,12 +320,15 @@ export default function App() {
         bannerTimeoutRef.current = window.setTimeout(() => setLevelUpBanner(null), 3500);
       }
 
+      if (!step.advanceCursor) {
+        return;
+      }
+
       // Advance caret and preserve completed inputs above the middle Zen line
       const nextEvaluations = [...evaluations];
       nextEvaluations[cursorPos] = { status: result.outcome, typed: typedChar };
 
-      const nextPos = cursorPos + 1;
-      if (nextPos >= activeLine.length) {
+      if (step.wrappedLine) {
         const nextLine2 = lines[1] ?? generatePracticeLine(result.nextState, settings, 42);
         const nextLine3 = lines[2] ?? generatePracticeLine(result.nextState, settings, 42);
         const generatedLine = generatePracticeLine(result.nextState, settings, 42);
@@ -327,7 +341,7 @@ export default function App() {
         setEvaluations(nextLine2.split('').map(() => ({ status: 'pending' })));
       } else {
         setEvaluations(nextEvaluations);
-        setCursorPos(nextPos);
+        setCursorPos(cursorPos + 1);
       }
     },
     [
@@ -340,6 +354,7 @@ export default function App() {
       progress,
       settings,
       evaluations,
+      awaitingOptionalNewlineSpace,
       tutorialOpen,
     ]
   );

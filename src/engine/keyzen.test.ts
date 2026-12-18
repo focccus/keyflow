@@ -19,6 +19,7 @@ import {
   buildBestWpmSeries,
   formatPlayingDuration,
   buildSmoothSvgPath,
+  resolveTypingStep,
 } from './keyzen';
 import { resolveTargetKeys } from './keyboardLayout';
 
@@ -261,4 +262,37 @@ test('buildSmoothSvgPath produces cubic Bezier curves clamped within Y bounds', 
   );
   assert.ok(path.startsWith('M 0.0 100.0'));
   assert.ok(path.includes(' C '));
+});
+
+test('resolveTypingStep accepts a single optional space immediately after line wrap and rejects consecutive spaces', () => {
+  // Before any line wrap, leading space is evaluated against expected first character
+  const initialSpace = resolveTypingStep('ntes', 0, ' ', false);
+  assert.equal(initialSpace.isOptionalNewlineSpace, false);
+  assert.equal(initialSpace.effectiveExpectedChar, 'n');
+  assert.equal(initialSpace.advanceCursor, true);
+
+  // Typing the final character of a line triggers line wrap and enables optional newline space
+  const endOfLine = resolveTypingStep('ntes', 3, 's', false);
+  assert.equal(endOfLine.wrappedLine, true);
+  assert.equal(endOfLine.nextAwaitingOptionalNewlineSpace, true);
+
+  // Pressing space right after wrapping consumes it cleanly without advancing cursor
+  const optionalSpace = resolveTypingStep('tntn', 0, ' ', true);
+  assert.equal(optionalSpace.isOptionalNewlineSpace, true);
+  assert.equal(optionalSpace.effectiveExpectedChar, ' ');
+  assert.equal(optionalSpace.advanceCursor, false);
+  assert.equal(optionalSpace.nextAwaitingOptionalNewlineSpace, false);
+
+  // Pressing space a second time immediately after is evaluated normally against the first char
+  const secondSpace = resolveTypingStep('tntn', 0, ' ', optionalSpace.nextAwaitingOptionalNewlineSpace);
+  assert.equal(secondSpace.isOptionalNewlineSpace, false);
+  assert.equal(secondSpace.effectiveExpectedChar, 't');
+  assert.equal(secondSpace.advanceCursor, true);
+
+  // Skipping the optional space and typing the next line's first character directly works normally
+  const directFirstChar = resolveTypingStep('tntn', 0, 't', true);
+  assert.equal(directFirstChar.isOptionalNewlineSpace, false);
+  assert.equal(directFirstChar.effectiveExpectedChar, 't');
+  assert.equal(directFirstChar.advanceCursor, true);
+  assert.equal(directFirstChar.nextAwaitingOptionalNewlineSpace, false);
 });
