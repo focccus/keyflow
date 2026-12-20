@@ -34,6 +34,7 @@ interface TypingStageProps {
   onFocusRequest: () => void;
   onRestartRound: () => void;
   onPracticeWeakest?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export const TypingStage: React.FC<TypingStageProps> = ({
@@ -57,6 +58,7 @@ export const TypingStage: React.FC<TypingStageProps> = ({
   onFocusRequest,
   onRestartRound,
   onPracticeWeakest,
+  onOpenSettings,
 }) => {
   const activeLine = lines[0] ?? '';
   const nextLine = lines[1] ?? '';
@@ -122,20 +124,52 @@ export const TypingStage: React.FC<TypingStageProps> = ({
 
         <div className="flex items-center gap-3 text-xs text-slate-500">
           {levelUpBanner ? (
-            <span className="text-emerald-400 font-medium">{levelUpBanner}</span>
+            <button
+              type="button"
+              data-testid="stage-level-settings-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSettings?.();
+              }}
+              title="Open Settings to change layout and progression"
+              aria-label={`${levelUpBanner}. Open Settings to change layout and progression`}
+              className="text-emerald-400 font-medium hover:underline underline-offset-4 decoration-emerald-400/40 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
+              {levelUpBanner}
+            </button>
           ) : settings.mode === 'speedtest' ? (
-            <span>
+            <button
+              type="button"
+              data-testid="stage-level-settings-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSettings?.();
+              }}
+              title="Open Settings to change layout and progression"
+              aria-label={`${getLayoutDefinition(settings.layoutVariant).shortName}, Speed Test. Open Settings to change layout and progression`}
+              className="text-slate-500 hover:text-slate-200 hover:underline underline-offset-4 decoration-white/25 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
               {getLayoutDefinition(settings.layoutVariant).shortName} · Speed Test
-            </span>
+            </button>
           ) : (
-            <span>
+            <button
+              type="button"
+              data-testid="stage-level-settings-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSettings?.();
+              }}
+              title="Open Settings to change layout and progression"
+              aria-label={`${getLayoutDefinition(settings.layoutVariant).shortName}, Level ${level}. Open Settings to change layout and progression`}
+              className="text-slate-500 hover:text-slate-200 hover:underline underline-offset-4 decoration-white/25 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+            >
               {getLayoutDefinition(settings.layoutVariant).shortName} · Level {level} · Drilling{' '}
               <strong className="text-amber-300 font-mono-typing font-semibold">
                 {trainingChars.length > 0
                   ? trainingChars.map((c) => (c === ' ' ? '⎵' : c)).join(' ')
                   : 'Mastered'}
               </strong>
-            </span>
+            </button>
           )}
         </div>
       </div>

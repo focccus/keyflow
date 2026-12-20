@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Cpu, HelpCircle, Keyboard, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { HelpCircle, Keyboard, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   DEFAULT_SETTINGS,
   applyKeystroke,
@@ -16,9 +16,6 @@ import {
   type PracticeMode,
 } from './engine/keyzen';
 import {
-  LAYOUT_GROUPS,
-  LAYOUT_ORDER,
-  LAYOUT_REGISTRY,
   getLayoutDefinition,
   getProgressionChars,
   isValidLayoutVariant,
@@ -255,9 +252,11 @@ export default function App() {
       setIsFinished(false);
       setLastPressedChar(null);
       setLastOutcome(null);
-      focusTypingStage();
+      if (activeTab === 'trainer') {
+        focusTypingStage();
+      }
     },
-    [progress, settings, focusTypingStage]
+    [progress, settings, activeTab, focusTypingStage]
   );
 
   // Initialize evaluations on mount
@@ -825,54 +824,6 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-
-                <select
-                  data-testid="layout-select"
-                  aria-label="Keyboard layout"
-                  value={settings.layoutVariant}
-                  onChange={(e) => {
-                    if (isValidLayoutVariant(e.target.value)) {
-                      handleUpdateSettings({ layoutVariant: e.target.value });
-                      focusTypingStage();
-                    }
-                  }}
-                  className="rounded-md border border-white/10 bg-[#0e1015] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 focus:outline-none focus:ring-1 focus:ring-sky-400 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {LAYOUT_GROUPS.map((group) => (
-                    <optgroup key={group} label={group} className="bg-[#0e1015] text-slate-400">
-                      {LAYOUT_ORDER.map((id) => LAYOUT_REGISTRY[id])
-                        .filter((def) => def.group === group)
-                        .map((def) => (
-                          <option key={def.id} value={def.id} className="bg-[#0e1015] text-slate-100">
-                            {def.shortName}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  data-testid="toggle-emulate-btn"
-                  aria-pressed={settings.emulateLayout}
-                  onClick={() => {
-                    handleUpdateSettings({ emulateLayout: !settings.emulateLayout });
-                    focusTypingStage();
-                  }}
-                  title={
-                    settings.emulateLayout
-                      ? 'Physical Key Emulation is ON: hardware scancodes map to the selected layout'
-                      : 'Enable Physical Key Emulation to type the selected layout from a QWERTY keyboard'
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    settings.emulateLayout
-                      ? 'border-sky-400/40 bg-sky-500/10 text-sky-300 hover:border-sky-400/60'
-                      : 'border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200'
-                  }`}
-                >
-                  <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Emulate</span>
-                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1014,6 +965,10 @@ export default function App() {
               onFocusRequest={focusTypingStage}
               onRestartRound={() => resetRound()}
               onPracticeWeakest={handlePracticeWeakest}
+              onOpenSettings={() => {
+                setActiveTab('settings');
+                window.scrollTo({ top: 0 });
+              }}
             />
 
             {/* Optional Flat Keyboard + Translucent Hands */}
@@ -1050,6 +1005,7 @@ export default function App() {
             settings={settings}
             onJumpToLevel={handleJumpToLevel}
             onResetProgress={handleResetProgress}
+            onChangeLayout={(layoutVariant) => handleUpdateSettings({ layoutVariant })}
           />
         )}
 

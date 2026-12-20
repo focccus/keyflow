@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, RotateCcw, Target, X } from 'lucide-react';
 import {
   computeKeyAccuracy,
@@ -8,8 +8,16 @@ import {
   type KeyStats,
   type KeyzenProgressState,
   type KeyzenSettings,
+  type LayoutVariant,
 } from '../engine/keyzen';
-import { getLayoutDefinition, getProgressionChars } from '../engine/layouts';
+import {
+  LAYOUT_GROUPS,
+  LAYOUT_ORDER,
+  LAYOUT_REGISTRY,
+  getLayoutDefinition,
+  getProgressionChars,
+  isValidLayoutVariant,
+} from '../engine/layouts';
 import { KeyboardView } from './KeyboardView';
 import { KeyTrendChart } from './KeyTrendChart';
 import { BestWpmChart } from './BestWpmChart';
@@ -23,6 +31,7 @@ interface KeyMasteryViewProps {
   settings: KeyzenSettings;
   onJumpToLevel: (level: number) => void;
   onResetProgress: () => void;
+  onChangeLayout: (variant: LayoutVariant) => void;
 }
 
 type FilterMode = 'all' | 'training' | 'mastered';
@@ -33,6 +42,7 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
   settings,
   onJumpToLevel,
   onResetProgress,
+  onChangeLayout,
 }) => {
   const [selectedChar, setSelectedChar] = useState<string | null>(null);
   const [activeSubcategory, setActiveSubcategory] =
@@ -40,6 +50,11 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
   const [filter, setFilter] = useState<FilterMode>('all');
   const [sortBy, setSortBy] = useState<SortField>('order');
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    setSelectedChar(null);
+    setConfirmReset(false);
+  }, [settings.layoutVariant]);
 
   const handleToggleKey = (ch: string) => {
     setSelectedChar((prev) => (prev === ch ? null : ch));
@@ -237,12 +252,35 @@ export const KeyMasteryView: React.FC<KeyMasteryViewProps> = ({
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              data-testid="layout-select"
+              aria-label="Keyboard layout"
+              value={settings.layoutVariant}
+              onChange={(e) => {
+                if (isValidLayoutVariant(e.target.value)) {
+                  onChangeLayout(e.target.value);
+                }
+              }}
+              className="rounded-md border border-white/10 bg-[#0e1015] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-white/25 focus:outline-none focus:ring-1 focus:ring-sky-400 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {LAYOUT_GROUPS.map((group) => (
+                <optgroup key={group} label={group} className="bg-[#0e1015] text-slate-400">
+                  {LAYOUT_ORDER.map((id) => LAYOUT_REGISTRY[id])
+                    .filter((def) => def.group === group)
+                    .map((def) => (
+                      <option key={def.id} value={def.id} className="bg-[#0e1015] text-slate-100">
+                        {def.shortName}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
             {!confirmReset ? (
               <button
                 type="button"
                 onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-white/25 hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-white/25 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 Reset Progress
